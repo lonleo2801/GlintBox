@@ -19,6 +19,10 @@ A Windows 11 desktop `sing-box` proxy client built with **.NET 9 + WPF-UI**, pro
   - The Windows installer automatically detects existing installations and preserves user configurations (subscriptions, nodes, and settings) during overwrite installation.
   - Checks GitHub Releases once per session after the first verified proxy connection, displays an `Update` pill in the main title bar only when a newer version is available, and supports one-click download, SHA-256 verification, silent overwrite installation, and automatic restart.
 
+## Download & Install
+
+Download the latest Windows installer `GlintBox-Setup-*-win-x64.exe` from [GitHub Releases](https://github.com/lonleo2801/GlintBox/releases/latest) and run it (the `sing-box` core is bundled, and overwrite installation preserves existing nodes, subscriptions, and settings by default).
+
 ## Building from Source
 
 ### Requirements
@@ -51,10 +55,6 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 
 Build outputs are generated in `installer\output\`:
 - `GlintBox-Setup-1.0.0-win-x64.exe`
 - `SHA256SUMS.txt`
-
-## Release Automation Workflow
-
-The repository includes `.github/workflows/release.yml`: pushing a `v*` tag (for example `git tag -a v1.0.0 -m "Release notes" && git push origin v1.0.0`) or triggering the workflow manually via GitHub Actions automatically downloads the `sing-box` Windows amd64 core, runs tests, builds the installer and `SHA256SUMS.txt`, and publishes them to the GitHub Release. When using an annotated tag (`git tag -a`), the tag message is used directly as the Release notes.
 
 ## License & Acknowledgments
 

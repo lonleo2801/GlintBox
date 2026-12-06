@@ -19,6 +19,10 @@
   - Windows 安装程序自动检测历史安装路径并在覆盖安装时保留用户配置（订阅、节点与设置）。
   - 每次运行首次通过代理节点连通外网后自动检查 GitHub Release 新版本，仅当存在更新时在主窗口标题栏显示 `Update` 胶囊，支持一键下载、SHA-256 校验、静默覆盖安装并自动重启。
 
+## 下载安装
+
+前往 [GitHub Releases](https://github.com/lonleo2801/GlintBox/releases/latest) 下载最新的 Windows 安装包 `GlintBox-Setup-*-win-x64.exe` 并运行即可（安装包已内置 `sing-box` 内核；覆盖安装默认保留已有节点、订阅与配置）。
+
 ## 从源码构建
 
 ### 环境要求
@@ -51,10 +55,6 @@ powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version 
 产物将生成于 `installer\output\`：
 - `GlintBox-Setup-1.0.0-win-x64.exe`
 - `SHA256SUMS.txt`
-
-## 自动发布工作流
-
-仓库包含 `.github/workflows/release.yml`：推送 `v*` 标签（例如 `git tag -a v1.0.0 -m "发布说明" && git push origin v1.0.0`）或在 GitHub Actions 手动触发工作流时，CI 会自动拉取 `sing-box` Windows amd64 内核、运行测试、编译发布并生成安装包与 `SHA256SUMS.txt` 上传至对应 GitHub Release；使用附注标签（`git tag -a`）时，标签正文将直接作为 Release 发布说明。
 
 ## 开源许可与致谢
 
