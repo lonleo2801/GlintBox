@@ -1,0 +1,45 @@
+<UserControl x:Class="GlintBox.App.Controls.SpeedChartControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="168"
+             SizeChanged="OnSizeChanged">
+    <Border Background="{DynamicResource InsetSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="12,10">
+        <Grid>
+            <Canvas x:Name="ChartCanvas" ClipToBounds="True" />
+
+            <!-- Y-Axis Scale Labels -->
+            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+                <TextBlock x:Name="PeakLabel" Text="64 KB/s" FontFamily="Consolas" FontSize="10.5"
+                           Foreground="{DynamicResource TextMutedBrush}" />
+            </StackPanel>
+            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,12,0,0" IsHitTestVisible="False">
+                <TextBlock x:Name="MidLabel" Text="32 KB/s" FontFamily="Consolas" FontSize="10.5"
+                           Foreground="{DynamicResource TextMutedBrush}" />
+            </StackPanel>
+
+            <!-- Top-Right Legend Pills -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Border Background="{DynamicResource SuccessTintBrush}" BorderBrush="{DynamicResource SuccessBorderBrush}"
+                        BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" Margin="0,0,5,0" />
+                        <TextBlock x:Name="DownLegend" Text="↓ 0 B/s" FontFamily="Consolas" FontSize="11"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Background="{DynamicResource BrandTintBrush}" BorderBrush="{DynamicResource BrandTintBorderBrush}"
+                        BorderThickness="1" CornerRadius="10" Padding="8,2">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource BrandPrimaryBrush}" Margin="0,0,5,0" />
+                        <TextBlock x:Name="UpLegend" Text="↑ 0 B/s" FontFamily="Consolas" FontSize="11"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,132 @@
+<ui:FluentWindow x:Class="GlintBox.App.Dialogs.NodeEditDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:GlintBox.App.Controls"
+                 Title="编辑节点参数"
+                 Width="580"
+                 SizeToContent="Height"
+                 WindowStartupLocation="CenterOwner"
+                 WindowBackdropType="Acrylic"
+                 Background="{DynamicResource WindowHostBackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 ExtendsContentIntoTitleBar="True"
+                 ResizeMode="NoResize">
+    <Grid Background="{DynamicResource AppCanvasBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="编辑节点参数" ShowMaximize="False" ShowMinimize="False" />
+
+        <StackPanel Grid.Row="1" Margin="22,6,22,20">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,12">
+                <Border Style="{StaticResource GlintDialogIconBadge}"
+                        Background="{DynamicResource BrandTintBrush}"
+                        BorderBrush="{DynamicResource BrandTintBorderBrush}">
+                    <ui:SymbolIcon Symbol="Edit20" FontSize="16" Foreground="{DynamicResource BrandPrimaryBrush}" />
+                </Border>
+                <TextBlock x:Name="ProtocolHeadline" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="节点名称" VerticalAlignment="Center" />
+                <ui:TextBox x:Name="NameBox" Grid.Column="1" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="95" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="服务器 / 端口" VerticalAlignment="Center" />
+                <ui:TextBox x:Name="ServerBox" Grid.Column="1" />
+                <ui:TextBox x:Name="PortBox" Grid.Column="3" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="TLS SNI 域名" VerticalAlignment="Center" />
+                    <controls:HelpTip TipTitle="TLS SNI 域名"
+                                      TipText="TLS 握手服务器名称指示；留空时默认跟随服务器地址，CDN 或 IP 节点通常需填写对应域名。" />
+                </StackPanel>
+                <ui:TextBox x:Name="SniBox" Grid.Column="1" PlaceholderText="留空默认跟随服务器地址" />
+            </Grid>
+
+            <Grid x:Name="UtlsFlowRow" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="uTLS 指纹 / Flow" VerticalAlignment="Center" />
+                    <controls:HelpTip TipTitle="uTLS 指纹与流控"
+                                      TipText="uTLS 客户端 TLS 指纹伪装（如 chrome / firefox）以及 VLESS 流控（如 xtls-rprx-vision）。" />
+                </StackPanel>
+                <ui:TextBox x:Name="FpBox" Grid.Column="1" PlaceholderText="chrome / firefox" />
+                <ui:TextBox x:Name="FlowBox" Grid.Column="3" PlaceholderText="xtls-rprx-vision" />
+            </Grid>
+
+            <Grid x:Name="TransportRow" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="传输 Host / Path" VerticalAlignment="Center" />
+                    <controls:HelpTip TipTitle="传输层伪装与路径"
+                                      TipText="WebSocket / HTTPUpgrade / HTTP 传输伪装 Host 与 Path，或 gRPC ServiceName；普通 TCP 留空即可。" />
+                </StackPanel>
+                <ui:TextBox x:Name="HostBox" Grid.Column="1" PlaceholderText="WS/HTTP Host" />
+                <ui:TextBox x:Name="PathBox" Grid.Column="3" PlaceholderText="WS Path 或 gRPC Service" />
+            </Grid>
+
+            <Grid x:Name="HysteriaBandwidthRow" Margin="0,0,0,10" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="154" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="上传 / 下载 (Mbps)" VerticalAlignment="Center" />
+                    <controls:HelpTip TipTitle="Hysteria2 Brutal 带宽上限 (Mbps)"
+                                      TipText="填写本机真实上行 / 下行带宽上限（单位 Mbps），用于启用 Hysteria2 Brutal 拥塞控制，降低高延迟或弱网丢包下的误判降速；留空或填 0 则使用默认 BBR 自适应。" />
+                </StackPanel>
+                <ui:TextBox x:Name="UpMbpsBox" Grid.Column="1" PlaceholderText="上传带宽 Mbps（选填）" />
+                <ui:TextBox x:Name="DownMbpsBox" Grid.Column="3" PlaceholderText="下载带宽 Mbps（选填）" />
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,2,0,6" VerticalAlignment="Center">
+                <CheckBox x:Name="TlsEnabledCheck" Content="启用 TLS 加密" VerticalAlignment="Center" />
+                <controls:HelpTip TipTitle="启用 TLS 加密"
+                                  TipText="开启 TLS 加密传输；VLESS-TLS、Trojan、Hysteria2 等协议通常需保持开启。" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,16" VerticalAlignment="Center">
+                <CheckBox x:Name="InsecureCheck" Content="跳过 TLS 证书校验 (insecure / allowInsecure)" VerticalAlignment="Center" />
+                <controls:HelpTip TipTitle="跳过 TLS 证书校验"
+                                  TipText="允许信任自签名或纯 IP 证书；仅建议自建 IP 证书节点开启，正规域名证书无需勾选。" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="取消" Margin="0,0,8,0" Padding="14,7" Click="OnCancel" />
+                <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="保存并热重载" Padding="18,8" Click="OnSave" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</ui:FluentWindow>

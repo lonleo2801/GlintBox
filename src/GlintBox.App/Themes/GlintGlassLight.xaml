@@ -1,0 +1,91 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Liquid Glass Glacier Light Surface Overrides (~73% opacity + Crisp elevated boundaries) -->
+    <SolidColorBrush x:Key="WindowHostBackgroundBrush" Color="Transparent" />
+
+    <LinearGradientBrush x:Key="AppCanvasBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#B0D8E4F4" Offset="0" />
+        <GradientStop Color="#BCD0DEF2" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SidebarSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#C2ECF3FC" Offset="0" />
+        <GradientStop Color="#BAE2ECF9" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#D899AECB" />
+
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#F2FFFFFF" />
+    <LinearGradientBrush x:Key="CardSurfaceGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#C9FFFFFF" Offset="0" />
+        <GradientStop Color="#BAF6FAFF" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="CardHoverBackgroundBrush" Color="#DCFFFFFF" />
+
+    <!-- Crisp Glacier Slate-Blue Card Borders -->
+    <LinearGradientBrush x:Key="CardBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#DCAFBFD6" Offset="0" />
+        <GradientStop Color="#E699AECB" Offset="0.55" />
+        <GradientStop Color="#EE839BBC" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CardHoverBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E8829BC0" Offset="0" />
+        <GradientStop Color="#F55E78A3" Offset="1" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="ActiveNodeSurfaceBrush" Color="#CBE4ECFF" />
+    <SolidColorBrush x:Key="InsetSurfaceBrush" Color="#AEE5EEF9" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#C8FFFFFF" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#D4A9BCD6" />
+
+    <SolidColorBrush x:Key="TableHeaderBrush" Color="#BCE3EDF9" />
+    <SolidColorBrush x:Key="TableRowHoverBrush" Color="#99D5E3F6" />
+    <SolidColorBrush x:Key="TableRowSelectedBrush" Color="#2C4F46E5" />
+    <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#CCEBF2FC" />
+
+    <!-- Hero Liquid Glass Gradients -->
+    <LinearGradientBrush x:Key="HeroIdleGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#CCFFFFFF" Offset="0" />
+        <GradientStop Color="#BCF4F8FF" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HeroConnectedGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#C8E2FCF2" Offset="0" />
+        <GradientStop Color="#BCE8F4FF" Offset="0.55" />
+        <GradientStop Color="#BCECEFFF" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeroConnectedBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#D910B981" Offset="0" />
+        <GradientStop Color="#B3059669" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HeroConnectedTunGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#CCFFEAF0" Offset="0" />
+        <GradientStop Color="#BEFDE8F2" Offset="0.55" />
+        <GradientStop Color="#BCECEFFF" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeroConnectedTunBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#D9F43F5E" Offset="0" />
+        <GradientStop Color="#B3E11D48" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- Floating Speed Overlay -->
+    <LinearGradientBrush x:Key="OverlaySurfaceBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#CCFFFFFF" Offset="0" />
+        <GradientStop Color="#C0ECF2FC" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="OverlayBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#DCA0B4CF" Offset="0" />
+        <GradientStop Color="#EC7F97B8" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- TitleBar Glacier Pills & Ambient Glow -->
+    <SolidColorBrush x:Key="GlassPillBackgroundBrush" Color="#C4FFFFFF" />
+    <SolidColorBrush x:Key="GlassPillHoverBrush" Color="#E2FFFFFF" />
+    <SolidColorBrush x:Key="GlassPillBorderBrush" Color="#D893A9C7" />
+
+    <RadialGradientBrush x:Key="AmbientGlowBrush" Center="0.86,0.08" GradientOrigin="0.86,0.08" RadiusX="0.62" RadiusY="0.52">
+        <GradientStop Color="#1E4F46E5" Offset="0" />
+        <GradientStop Color="#120284C7" Offset="0.48" />
+        <GradientStop Color="#00FFFFFF" Offset="1" />
+    </RadialGradientBrush>
+</ResourceDictionary>

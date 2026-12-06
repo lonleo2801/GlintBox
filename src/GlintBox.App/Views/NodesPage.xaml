@@ -1,0 +1,320 @@
+<Page x:Class="GlintBox.App.Views.NodesPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:helpers="clr-namespace:GlintBox.App.Helpers"
+      Title="节点与订阅">
+    <Grid Margin="24,14,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Page Header & Action Bar (Explicit 2-Column Grid so Subtitle Never Clips) -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                <Border Style="{StaticResource GlintPageHeaderIconBadge}"
+                        Background="{DynamicResource InfoTintBrush}"
+                        BorderBrush="{DynamicResource InfoBorderBrush}">
+                    <ui:SymbolIcon Symbol="Globe24" FontSize="19" Foreground="{DynamicResource InfoBrush}" />
+                </Border>
+                <TextBlock Text="节点与订阅" Style="{StaticResource PageHeaderTitleStyle}" VerticalAlignment="Center" />
+            </StackPanel>
+            <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="导入配置 / 订阅" Margin="0,0,8,4" Padding="14,7" Click="OnOpenImportDialog" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="批量测延迟" Margin="0,0,8,4" Padding="12,7" IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" Command="{Binding TestLatencyAllCommand}" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="识别真实地区" Margin="0,0,8,4" Padding="12,7" IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" Command="{Binding DetectRegionsAllCommand}" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="串行测网速" Margin="0,0,8,4" Padding="12,7" IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" Command="{Binding TestAllSpeedSerialCommand}" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="导出链接" Margin="0,0,0,4" Padding="12,7" Command="{Binding ExportAllLinksCommand}" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="切回托管模式" Margin="8,0,0,4" Padding="12,7"
+                           Visibility="{Binding IsRawMode, Converter={StaticResource BoolToVis}}"
+                           Command="{Binding SwitchToManagedModeCommand}" />
+            </WrapPanel>
+        </Grid>
+
+        <!-- Subscriptions & Raw JSON Profiles -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,10">
+            <ItemsControl ItemsSource="{Binding Subscriptions}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource GlintCardBorder}" Width="396" Padding="14" Margin="0,0,10,8"
+                                helpers:MotionHelper.EnableHoverLift="True">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="14" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Name}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                            <Border Background="{DynamicResource InfoTintBrush}" CornerRadius="4" Padding="6,1" Margin="0,0,6,0"
+                                                    Visibility="{Binding FormatText, Converter={StaticResource NullToVis}}">
+                                                <TextBlock Text="{Binding FormatText}" FontSize="10.5" Foreground="{DynamicResource InfoBrush}" />
+                                            </Border>
+                                            <TextBlock Text="{Binding UpdatedText, StringFormat=更新: {0}}" FontSize="11"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="改名" Padding="9,4" FontSize="11.5" Margin="0,0,5,0"
+                                                   Click="OnRenameSubscriptionClick" Tag="{Binding}" />
+                                        <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="更新" Padding="10,4" FontSize="11.5" Margin="0,0,5,0"
+                                                   Command="{Binding DataContext.RefreshSubscriptionCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}" />
+                                        <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="删除" Padding="10,4" FontSize="11.5"
+                                                   Command="{Binding DataContext.DeleteSubscriptionCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding UsageSummary}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,6" />
+                                <ProgressBar Value="{Binding UsagePercent, Mode=OneWay}" Maximum="100" Height="5" />
+                                <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource DangerBrush}" FontSize="11"
+                                           Visibility="{Binding ErrorText, Converter={StaticResource NullToVis}}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding RawProfiles}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource GlintCardBorder}" Padding="12,10" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Background="{DynamicResource InfoTintBrush}" CornerRadius="6" Padding="8,2" Margin="0,0,10,0">
+                                        <TextBlock Text="原始 JSON 直通" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource InfoBrush}" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="使用此档案" Padding="10,4" Margin="0,0,6,0"
+                                               Command="{Binding DataContext.ActivateRawProfileCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                               CommandParameter="{Binding}" />
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="改名" Padding="9,4" Margin="0,0,6,0"
+                                               Click="OnRenameRawProfileClick" Tag="{Binding}" />
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="删除" Padding="10,4"
+                                               Command="{Binding DataContext.DeleteRawProfileCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                               CommandParameter="{Binding}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!-- Search Bar + Starred Toggle + Status -->
+        <Grid Grid.Row="2" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:TextBox PlaceholderText="搜索节点名称、服务器或协议..." Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
+            <CheckBox Grid.Column="1" Content="标星置顶" IsChecked="{Binding StarredFirst}" Margin="14,0,0,0" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding StatusMessage}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Foreground="{DynamicResource InfoBrush}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+        </Grid>
+
+        <!-- Region Filter Chips -->
+        <ItemsControl Grid.Row="3" ItemsSource="{Binding RegionFilters}" Margin="0,0,0,10">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <RadioButton Content="{Binding Label}"
+                                 IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                 Style="{StaticResource FilterChipRadioStyle}"
+                                 Command="{Binding DataContext.SetRegionFilterCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                 CommandParameter="{Binding}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Node Card Grid + Empty State -->
+        <Grid Grid.Row="4">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding FilteredNodes}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="336" Margin="0,0,12,12" CornerRadius="14" Padding="15"
+                                    helpers:MotionHelper.EnableHoverLift="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource CardSurfaceGradient}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+                                        <Setter Property="BorderThickness" Value="1" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource ActiveNodeSurfaceBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BrandPrimaryBrush}" />
+                                                <Setter Property="BorderThickness" Value="1.5" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <!-- Top Row: Star + Name + Badges -->
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Padding="5,1" Margin="0,0,6,0" ToolTip="标星置顶"
+                                                   Command="{Binding DataContext.ToggleStarCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}">
+                                            <ui:Button.Content>
+                                                <TextBlock FontSize="12">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="☆" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsStarred}" Value="True">
+                                                                    <Setter Property="Text" Value="★" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ClaudeBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </ui:Button.Content>
+                                        </ui:Button>
+
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <Border Background="{DynamicResource BrandTintBrush}" CornerRadius="5" Padding="6,2"
+                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}" Margin="0,0,4,0">
+                                                <TextBlock Text="主节点" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource BrandPrimaryBrush}" />
+                                            </Border>
+                                            <Border Background="{DynamicResource ClaudeTintBrush}" CornerRadius="5" Padding="6,2"
+                                                    Visibility="{Binding IsClaudeDedicated, Converter={StaticResource BoolToVis}}" Margin="0,0,4,0">
+                                                <TextBlock Text="Claude" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ClaudeBrush}" />
+                                            </Border>
+                                            <Border Background="{DynamicResource InsetSurfaceBrush}" BorderBrush="{DynamicResource DividerBrush}"
+                                                    BorderThickness="1" CornerRadius="5" Padding="6,2">
+                                                <TextBlock Text="{Binding ProtocolText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Middle Row: Region + Metrics -->
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                            <TextBlock Text="{Binding RegionDisplay}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            <TextBlock Text="{Binding ServerSummary}" FontFamily="Consolas" FontSize="11"
+                                                       Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding ServerSummary}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Background="{DynamicResource InsetSurfaceBrush}" CornerRadius="6" Padding="7,3" Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding LatencyText}" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold"
+                                                           Foreground="{Binding LatencyMs, Converter={StaticResource LatencyBrush}}" />
+                                            </Border>
+                                            <Border Background="{DynamicResource InsetSurfaceBrush}" CornerRadius="6" Padding="7,3">
+                                                <TextBlock Text="{Binding SpeedText}" FontFamily="Consolas" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Footer Action Row -->
+                                    <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                                <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="选用" Padding="10,4" FontSize="11.5" Margin="0,0,4,0"
+                                                           Command="{Binding DataContext.SelectAsMainCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                           CommandParameter="{Binding}" />
+                                                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="Claude" Padding="8,4" FontSize="11.5"
+                                                           Command="{Binding DataContext.SelectAsClaudeCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                           CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                 <ui:Button Style="{StaticResource GlintGhostIconButtonStyle}" ToolTip="编辑节点参数" Margin="0,0,2,0"
+                                                            Click="OnEditNodeClick" Tag="{Binding}">
+                                                     <ui:SymbolIcon Symbol="Edit20" FontSize="14.5" />
+                                                 </ui:Button>
+                                                 <ui:Button Style="{StaticResource GlintGhostIconButtonStyle}" ToolTip="真实下载测速" Margin="0,0,2,0"
+                                                            Command="{Binding DataContext.TestSingleSpeedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                     <ui:SymbolIcon Symbol="Flash20" FontSize="14.5" />
+                                                 </ui:Button>
+                                                 <ui:Button Style="{StaticResource GlintGhostIconButtonStyle}" ToolTip="复制分享链接" Margin="0,0,2,0"
+                                                            Command="{Binding DataContext.CopyShareLinkCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                     <ui:SymbolIcon Symbol="Copy20" FontSize="14.5" />
+                                                 </ui:Button>
+                                                 <ui:Button Style="{StaticResource GlintDangerIconButtonStyle}" ToolTip="删除节点"
+                                                            Command="{Binding DataContext.DeleteNodeCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                     <ui:SymbolIcon Symbol="Delete20" FontSize="14.5" />
+                                                 </ui:Button>
+                                             </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Empty State Card -->
+            <Border Style="{StaticResource GlintCardBorder}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Width="440"
+                    Padding="28"
+                    Visibility="{Binding FilteredNodes.Count, Converter={StaticResource ZeroToVis}}">
+                <StackPanel HorizontalAlignment="Center">
+                    <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource BrandTintBrush}" Margin="0,0,0,14">
+                        <ui:SymbolIcon Symbol="Globe24" FontSize="26" Foreground="{DynamicResource BrandPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Text="暂无可用节点" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="导入节点分享链接（VLESS / VMess / Trojan / SS / Hy2 / TUIC / WG）、Clash YAML 订阅或 sing-box JSON 配置文件即可开始使用。"
+                               TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,6,0,16" />
+                    <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="立即导入节点 / 订阅" HorizontalAlignment="Center" Padding="18,9" Click="OnOpenImportDialog" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

@@ -1,0 +1,91 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Liquid Glass Obsidian Dark Surface Overrides (~73% opacity, zero white/gray washout) -->
+    <SolidColorBrush x:Key="WindowHostBackgroundBrush" Color="Transparent" />
+
+    <LinearGradientBrush x:Key="AppCanvasBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#B5050811" Offset="0" />
+        <GradientStop Color="#BD080D1B" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="SidebarSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#C2060A15" Offset="0" />
+        <GradientStop Color="#BA04070F" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#662B3C6E" />
+
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#EC0D1426" />
+    <LinearGradientBrush x:Key="CardSurfaceGradient" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#BA10182E" Offset="0" />
+        <GradientStop Color="#B30B1122" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="CardHoverBackgroundBrush" Color="#C815203E" />
+
+    <!-- Obsidian Indigo Glass Rim -->
+    <LinearGradientBrush x:Key="CardBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#944E64A8" Offset="0" />
+        <GradientStop Color="#5C2D3F73" Offset="0.45" />
+        <GradientStop Color="#3D1E2B52" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CardHoverBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#CC6D85D9" Offset="0" />
+        <GradientStop Color="#8541589E" Offset="1" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="ActiveNodeSurfaceBrush" Color="#445B62F4" />
+    <SolidColorBrush x:Key="InsetSurfaceBrush" Color="#A8070B16" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#B8090E1D" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#52273764" />
+
+    <SolidColorBrush x:Key="TableHeaderBrush" Color="#B5090E1D" />
+    <SolidColorBrush x:Key="TableRowHoverBrush" Color="#38485E9E" />
+    <SolidColorBrush x:Key="TableRowSelectedBrush" Color="#485B62F4" />
+    <SolidColorBrush x:Key="ConsoleBackgroundBrush" Color="#C4050811" />
+
+    <!-- Hero Liquid Glass Gradients -->
+    <LinearGradientBrush x:Key="HeroIdleGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#BE111A33" Offset="0" />
+        <GradientStop Color="#B50A1022" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HeroConnectedGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#BD082625" Offset="0" />
+        <GradientStop Color="#B80B1F33" Offset="0.55" />
+        <GradientStop Color="#BA101836" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeroConnectedBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#B810B981" Offset="0" />
+        <GradientStop Color="#4D10B981" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HeroConnectedTunGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#BF2E0F1F" Offset="0" />
+        <GradientStop Color="#B820122A" Offset="0.55" />
+        <GradientStop Color="#BA111632" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeroConnectedTunBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#C0F43F5E" Offset="0" />
+        <GradientStop Color="#55F43F5E" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- Floating Speed Overlay -->
+    <LinearGradientBrush x:Key="OverlaySurfaceBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#CC0A0F1F" Offset="0" />
+        <GradientStop Color="#C0060A15" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="OverlayBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#944F66B0" Offset="0" />
+        <GradientStop Color="#4D32427A" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- TitleBar Obsidian Glass Pills & Ambient Glow -->
+    <SolidColorBrush x:Key="GlassPillBackgroundBrush" Color="#BA111933" />
+    <SolidColorBrush x:Key="GlassPillHoverBrush" Color="#D01A264C" />
+    <SolidColorBrush x:Key="GlassPillBorderBrush" Color="#8C475C9C" />
+
+    <RadialGradientBrush x:Key="AmbientGlowBrush" Center="0.86,0.08" GradientOrigin="0.86,0.08" RadiusX="0.62" RadiusY="0.52">
+        <GradientStop Color="#2C5B62F4" Offset="0" />
+        <GradientStop Color="#162563EB" Offset="0.48" />
+        <GradientStop Color="#00000000" Offset="1" />
+    </RadialGradientBrush>
+</ResourceDictionary>

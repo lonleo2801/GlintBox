@@ -1,0 +1,320 @@
+<Page x:Class="GlintBox.App.Views.DnsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:controls="clr-namespace:GlintBox.App.Controls"
+      Title="DNS 设置">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,14,24,24">
+        <StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                <Border Style="{StaticResource GlintPageHeaderIconBadge}"
+                        Background="{DynamicResource InfoTintBrush}"
+                        BorderBrush="{DynamicResource InfoBorderBrush}">
+                    <ui:SymbolIcon Symbol="GlobeSearch24" FontSize="19" Foreground="{DynamicResource InfoBrush}" />
+                </Border>
+                <TextBlock Text="DNS 覆写与解析策略" Style="{StaticResource PageHeaderTitleStyle}" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Border Style="{StaticResource GlintCardBorder}">
+                <StackPanel>
+                    <!-- Card Header -->
+                    <Grid Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Style="{StaticResource GlintIconBadge}" Background="{DynamicResource InfoTintBrush}"
+                                    BorderBrush="{DynamicResource InfoBorderBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                <ui:SymbolIcon Symbol="GlobeSearch24" FontSize="17" Foreground="{DynamicResource InfoBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="DNS 覆写引擎（sing-box 1.14）" Style="{StaticResource SectionTitleStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding DnsEnabled}" />
+                    </Grid>
+
+                    <!-- Quick DNS Presets -->
+                    <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,0,14" Padding="12,10">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="一键推荐预设" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <controls:HelpTip TipTitle="DNS 快捷预设"
+                                                  TipText="点击下列预设可自动填入推荐参数组合；填入后点击底部「保存并应用 DNS 覆写」即写入并重载内核。" />
+                            </StackPanel>
+                            <WrapPanel Orientation="Horizontal">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,6" VerticalAlignment="Center">
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="智能分流 · RealIP" Padding="10,5" FontSize="12"
+                                               Command="{Binding ApplyDnsPresetCommand}" CommandParameter="balanced" />
+                                    <controls:HelpTip TipTitle="智能分流 · RealIP"
+                                                      TipText="常规均衡模式：&#x0a;• 国内站点使用阿里 UDP DNS (223.5.5.5) 直连快速解析；&#x0a;• 海外与非直连域名通过 Cloudflare DoH (https://1.1.1.1/dns-query) 加密解析；&#x0a;• 返回真实 IP，优先 IPv4，适合日常浏览与大部分开发场景。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,6" VerticalAlignment="Center">
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="DoH 全加密" Padding="10,5" FontSize="12"
+                                               Command="{Binding ApplyDnsPresetCommand}" CommandParameter="privacy" />
+                                    <controls:HelpTip TipTitle="DoH 全加密防污染"
+                                                      TipText="隐私强化模式：&#x0a;• 国内与远端上游全部升级为 HTTPS 加密 DNS（阿里 DoH + Cloudflare DoH），消除局域网或运营商明文 53 端口嗅探与劫持；&#x0a;• 启用 sing-box 1.14 乐观缓存，在记录过期时先返回缓存并后台异步刷新；&#x0a;• 使用 RealIP 模式兼容各类本地工具。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="TUN FakeIP 极速" Padding="10,5" FontSize="12"
+                                               Command="{Binding ApplyDnsPresetCommand}" CommandParameter="lowlatency" />
+                                    <controls:HelpTip TipTitle="TUN FakeIP 极速模式"
+                                                      TipText="低延迟 TUN 模式：&#x0a;• 在 TUN 虚拟网卡下开启 FakeIP（代理域名 ~0 ms 下发虚拟假 IP 并由远端落地机解析）与 strict_route 防多网卡泄露；&#x0a;• 远端加密上游采用 Google DoH 并开启乐观缓存与 250ms 快速嗅探；&#x0a;• 局域网与常用系统服务已自动列入 FakeIP 排除名单。" />
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Core DNS Settings (Row 1 + Row 2) -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="20" />
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="国内上游 DNS" FontWeight="Medium" />
+                            <controls:HelpTip TipTitle="国内上游 DNS"
+                                              TipText="解析国内站点与直连域名。支持纯 IP DoH（https://223.5.5.5/dns-query）、域名 DoH（https://dns.alidns.com/dns-query）或 UDP IP（223.5.5.5）。" />
+                        </StackPanel>
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding DomesticDnsTypes}" SelectedItem="{Binding DomesticDnsType}" />
+                            <ui:TextBox Grid.Column="2" Text="{Binding DomesticDns}" PlaceholderText="https://223.5.5.5/dns-query" />
+                        </Grid>
+
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="远端安全 DNS" FontWeight="Medium" />
+                            <controls:HelpTip TipTitle="远端安全 DNS (DoH/DoT)"
+                                              TipText="解析海外与非直连域名的加密 DNS 服务器，所有查询穿过代理隧道发出，杜绝本地 DNS 污染。推荐 https://1.1.1.1/dns-query。" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="4" Text="{Binding RemoteDns}" PlaceholderText="https://1.1.1.1/dns-query" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="20" />
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="IPv6 解析策略" FontWeight="Medium" />
+                            <controls:HelpTip TipTitle="IPv6 解析策略"
+                                              TipText="常规双栈或对风控敏感场景下建议选择 ipv4_only 或 prefer_ipv4，避开脏 IPv6 池与双栈超时。" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Ipv6Strategies}" SelectedItem="{Binding Ipv6Strategy}" />
+
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="TUN 防泄露模式" FontWeight="Medium" />
+                            <controls:HelpTip TipTitle="TUN 模式下防泄露关键开关"
+                                              TipText="• TUN FakeIP：A 记录直接返回假 IP（~0 ms 响应），域名交由落地节点远端解析；&#x0a;• strict_route：在 Windows 通过 WFP 阻断物理网卡 53 端口，消除多网卡 DNS 泄露。" />
+                        </StackPanel>
+                        <WrapPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,2,16,2" VerticalAlignment="Center">
+                                <CheckBox Content="启用 TUN FakeIP" IsChecked="{Binding EnableFakeIpInTun}" VerticalAlignment="Center" />
+                                <controls:HelpTip TipTitle="什么是 FakeIP？"
+                                                  TipText="开启后 TUN 网卡对代理域名立刻下发 198.18.0.0/15 虚拟假 IP，真实域名交给远端节点解析；若遇到局部开发工具不兼容可切回 RealIP 或加入排除名单。" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" VerticalAlignment="Center">
+                                <CheckBox Content="strict__route" IsChecked="{Binding TunStrictRoute}" VerticalAlignment="Center" />
+                                <controls:HelpTip TipTitle="TUN 严格路由 (strict_route)"
+                                                  TipText="防止 Windows 多网卡并行解析 (SMHNR) 绕过 TUN 向物理网卡发 UDP 53 查询，强烈建议开启；仅当访问局部特定内网服务异常时可尝试关闭。" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </Grid>
+
+                    <!-- Expander 1: Advanced Resolution, Bootstrap, Sniff & Cache -->
+                    <Expander Style="{StaticResource GlintExpanderStyle}"
+                              Header="高级解析、引导 DNS 与缓存调优"
+                              IsExpanded="False"
+                              Margin="0,0,0,10">
+                        <StackPanel>
+                            <Grid Margin="0,6,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="引导 DNS (IP/DoH)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="Bootstrap 引导解析 DNS"
+                                                      TipText="代理节点域名或域名型 DoH 需要先由此直连 DNS 解析。支持纯 IP（223.5.5.5）或纯 IP DoH（https://223.5.5.5/dns-query，零明文 53 端口）。" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="1" Text="{Binding BootstrapDns}" PlaceholderText="https://223.5.5.5/dns-query" />
+
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="未命中兜底 DNS" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="Final 兜底 DNS"
+                                                      TipText="未命中规则集或排除名单的域名默认路由：remote（远端加密，防泄露推荐）或 domestic（国内直连）。" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="4" ItemsSource="{Binding FinalDnsTargets}" SelectedItem="{Binding FinalDnsTarget}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="DNS 查询超时 (秒)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="单次 DNS 查询超时"
+                                                      TipText="向上游查询的最大等待时间（2~30 秒），海外 DoH 建议设 5~6 秒。" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="1" Text="{Binding QueryTimeoutSeconds}" />
+
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="嗅探超时 (ms)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="协议嗅探超时 (Sniff Timeout)"
+                                                      TipText="读取首包提取 TLS SNI / HTTP Host 的等待时长（100~3000 ms），推荐 250~300 ms。" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="4" Text="{Binding SniffTimeoutMs}" PlaceholderText="300" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="国内 ECS (仅国内)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="EDNS Client Subnet (严格限定国内规则)"
+                                                      TipText="仅在命中直连/国内 DNS 规则时发送，不会发往远端 DoH 服务器；如需最高隐私建议留空。" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="1" Text="{Binding ClientSubnet}" PlaceholderText="建议留空，如 223.5.5.0/24" />
+
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="FakeIP IPv4/v6 段" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="FakeIP 虚拟地址池"
+                                                      TipText="默认 IPv4 198.18.0.0/15，IPv6 fc00::/18。一般保持默认即可。" />
+                                </StackPanel>
+                                <Grid Grid.Column="4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Text="{Binding FakeIpInet4Range}" PlaceholderText="198.18.0.0/15" />
+                                    <ui:TextBox Grid.Column="2" Text="{Binding FakeIpInet6Range}" PlaceholderText="fc00::/18" />
+                                </Grid>
+                            </Grid>
+
+                            <WrapPanel Orientation="Horizontal">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,6">
+                                    <CheckBox Content="协议嗅探 (Sniff)" IsChecked="{Binding EnableSniff}" VerticalAlignment="Center" />
+                                    <controls:HelpTip TipTitle="协议嗅探 (Sniff)"
+                                                      TipText="从 TLS SNI / HTTP Host 反推真实域名，确保 IP 发包也能精准匹配域名分流与 DNS 规则。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,6">
+                                    <CheckBox Content="逆向域名映射" IsChecked="{Binding ReverseMapping}" VerticalAlignment="Center" />
+                                    <controls:HelpTip TipTitle="Reverse Mapping"
+                                                      TipText="缓存「域名 → IP」映射，在 TUN 模式下可凭目的 IP 反查原始域名。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,6">
+                                    <CheckBox Content="乐观缓存 (v1.14)" IsChecked="{Binding EnableOptimisticCache}" VerticalAlignment="Center" />
+                                    <controls:HelpTip TipTitle="Optimistic Cache"
+                                                      TipText="缓存过期时先返回旧记录降低首包等待并后台刷新；与「禁用缓存 / 禁止过期」互斥。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,6">
+                                    <CheckBox Content="禁止缓存过期" IsChecked="{Binding DisableExpire}" VerticalAlignment="Center" />
+                                    <controls:HelpTip TipTitle="Disable Expire"
+                                                      TipText="忽略上游 DNS 返回的 TTL，通常建议保持关闭。" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <CheckBox Content="禁用 DNS 缓存" IsChecked="{Binding DisableCache}" VerticalAlignment="Center" />
+                                    <controls:HelpTip TipTitle="Disable Cache"
+                                                      TipText="每次均重新发起解析，仅排查 DNS 故障时建议临时开启。" />
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Expander 2: Custom DNS Lists & Static Hosts -->
+                    <Expander Style="{StaticResource GlintExpanderStyle}"
+                              Header="域名分流名单、FakeIP 排除与静态 Hosts"
+                              IsExpanded="False"
+                              Margin="0,0,0,14">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,5">
+                                <TextBlock Text="FakeIP 排除域名后缀（改用真实 IP 解析，每行一个）" FontWeight="Medium" />
+                                <controls:HelpTip TipTitle="FakeIP 排除名单"
+                                                  TipText="列入这里的域名即便在 FakeIP 模式下仍直接返回真实 IP（用于局域网、msftncsi、QQ 快捷登录及 NTP 对时等）。" />
+                            </StackPanel>
+                            <ui:TextBox Text="{Binding FakeIpExcludeDomainsText}" AcceptsReturn="True" Height="145"
+                                        VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="强制国内 DNS 解析域名" FontWeight="SemiBold" />
+                                        <controls:HelpTip TipTitle="Force Domestic DNS"
+                                                          TipText="每行填写一个域名后缀，强制走「国内上游 DNS」解析。" />
+                                    </StackPanel>
+                                    <ui:TextBox Text="{Binding ForceDomesticDnsDomainsText}" AcceptsReturn="True" Height="185"
+                                                VerticalScrollBarVisibility="Auto" PlaceholderText="每行一个域名后缀..." />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="强制远端 DoH/FakeIP 域名" FontWeight="SemiBold" />
+                                        <controls:HelpTip TipTitle="Force Remote DNS"
+                                                          TipText="每行填写一个域名后缀，确保不会回落国内 DNS 解析。" />
+                                    </StackPanel>
+                                    <ui:TextBox Text="{Binding ForceRemoteDnsDomainsText}" AcceptsReturn="True" Height="185"
+                                                VerticalScrollBarVisibility="Auto" PlaceholderText="每行一个域名后缀..." />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="4">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="静态 Hosts 映射" FontWeight="SemiBold" />
+                                        <controls:HelpTip TipTitle="静态 Hosts（最高优先级）"
+                                                          TipText="格式 域名=IP（如 dev.internal=127.0.0.1），无需修改系统 hosts 文件。" />
+                                    </StackPanel>
+                                    <ui:TextBox Text="{Binding StaticHostsText}" AcceptsReturn="True" Height="185"
+                                                VerticalScrollBarVisibility="Auto" PlaceholderText="dev.internal=127.0.0.1" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Save DNS Action Bar -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="保存并应用 DNS 覆写" Padding="18,9"
+                                   Command="{Binding SaveDnsAndApplyCommand}" />
+                        <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="14,0,0,0"
+                                   Foreground="{DynamicResource InfoBrush}" FontWeight="Medium" TextWrapping="Wrap" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

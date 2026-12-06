@@ -1,0 +1,34 @@
+<Application x:Class="GlintBox.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:helpers="clr-namespace:GlintBox.App.Helpers">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ui:ThemesDictionary Theme="Light" />
+                <ui:ControlsDictionary />
+                <ResourceDictionary Source="Themes/GlintLightTheme.xaml" />
+                <ResourceDictionary Source="Themes/GlintGlassLight.xaml" />
+                <ResourceDictionary Source="Themes/GlintBoxStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <helpers:BoolToVisibilityConverter x:Key="BoolToVis" />
+            <helpers:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True" />
+            <helpers:ZeroCountToVisibilityConverter x:Key="ZeroToVis" />
+            <helpers:NullToVisibilityConverter x:Key="NullToVis" />
+            <helpers:NullToVisibilityConverter x:Key="NullToCollapsedInvert" Invert="True" />
+            <helpers:InverseBoolConverter x:Key="InverseBool" />
+            <helpers:RoutingModeMatchConverter x:Key="RoutingModeMatch" />
+            <helpers:EnumDisplayConverter x:Key="EnumDisplay" />
+            <helpers:BoolToStatusTextConverter x:Key="BoolStatusText" />
+            <helpers:BoolToStatusBrushConverter x:Key="BoolStatusBrush" />
+            <helpers:BoolToStatusBgConverter x:Key="BoolStatusBg" />
+            <helpers:LatencyBrushConverter x:Key="LatencyBrush" />
+            <helpers:LatencyTextConverter x:Key="LatencyText" />
+            <helpers:SpeedMbpsTextConverter x:Key="SpeedMbps" />
+            <helpers:BytesToHumanConverter x:Key="BytesHuman" />
+            <helpers:LogLevelBrushConverter x:Key="LogLevelBrush" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

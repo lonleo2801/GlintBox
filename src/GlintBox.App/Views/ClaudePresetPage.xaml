@@ -1,0 +1,416 @@
+<Page x:Class="GlintBox.App.Views.ClaudePresetPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:controls="clr-namespace:GlintBox.App.Controls"
+      Title="Claude 预设">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,14,24,24">
+        <StackPanel>
+            <!-- Page Header + Top Primary Actions -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Border Style="{StaticResource GlintPageHeaderIconBadge}"
+                            Background="{DynamicResource ClaudeTintBrush}"
+                            BorderBrush="{DynamicResource ClaudeBorderBrush}">
+                        <ui:SymbolIcon Symbol="Sparkle24" FontSize="19" Foreground="{DynamicResource ClaudeBrush}" />
+                    </Border>
+                    <TextBlock Text="Claude 防风控专属通道" Style="{StaticResource PageHeaderTitleStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="一键配齐 Claude 全套防封"
+                               Padding="14,8" Margin="0,0,8,4" Command="{Binding ApplyFullClaudeSuiteCommand}" />
+                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="多源防风控检测"
+                               Padding="14,8" Margin="0,0,0,4"
+                               IsEnabled="{Binding IsProbing, Converter={StaticResource InverseBool}}"
+                               Command="{Binding ProbeClaudeCommand}" />
+                </WrapPanel>
+            </Grid>
+
+            <ui:InfoBar Title="地区风险告警"
+                        Message="{Binding RegionWarningText}"
+                        Severity="Warning"
+                        IsOpen="True"
+                        IsClosable="False"
+                        Visibility="{Binding RegionWarningText, Converter={StaticResource NullToVis}}"
+                        Margin="0,0,0,12" />
+
+            <!-- Card 1: Pipeline & Node Binding -->
+            <Border Style="{StaticResource GlintCardBorder}" Margin="0,0,0,14">
+                <StackPanel>
+                    <Grid Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Style="{StaticResource GlintIconBadge}" Background="{DynamicResource ClaudeTintBrush}"
+                                    BorderBrush="{DynamicResource ClaudeBorderBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                <ui:SymbolIcon Symbol="Sparkle24" FontSize="17" Foreground="{DynamicResource ClaudeBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="通道与链路" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="{Binding ChainVisualText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding Enabled}" />
+                    </Grid>
+
+                    <!-- Pipeline Diagram -->
+                    <Border Style="{StaticResource GlintInsetBorder}" Padding="16,13" Margin="0,0,0,14">
+                        <Grid HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="46" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="46" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="46" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="12,7">
+                                <TextBlock Text="本机 / Claude" FontWeight="SemiBold" FontSize="12.5" />
+                            </Border>
+
+                            <Line x:Name="FlowLine1" Grid.Column="1" X1="4" X2="42" Y1="17" Y2="17"
+                                  Stroke="{DynamicResource BrandPrimaryBrush}" StrokeThickness="2" StrokeDashArray="4 2" />
+
+                            <Border Grid.Column="2" Background="{DynamicResource BrandTintBrush}" BorderBrush="{DynamicResource BrandTintBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="12,7">
+                                <TextBlock Text="{Binding TransitNodeLabel}" FontWeight="SemiBold" FontSize="12.5"
+                                           Foreground="{DynamicResource BrandPrimaryBrush}" MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                            </Border>
+
+                            <Line x:Name="FlowLine2" Grid.Column="3" X1="4" X2="42" Y1="17" Y2="17"
+                                  Stroke="{DynamicResource ClaudeBrush}" StrokeThickness="2" StrokeDashArray="4 2" />
+
+                            <Border Grid.Column="4" Background="{DynamicResource ClaudeTintBrush}" BorderBrush="{DynamicResource ClaudeBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="12,7">
+                                <TextBlock Text="{Binding LandingNodeLabel}" FontWeight="SemiBold" FontSize="12.5"
+                                           Foreground="{DynamicResource ClaudeBrush}" MaxWidth="160" TextTrimming="CharacterEllipsis" />
+                            </Border>
+
+                            <Line x:Name="FlowLine3" Grid.Column="5" X1="4" X2="42" Y1="17" Y2="17"
+                                  Stroke="{DynamicResource SuccessBrush}" StrokeThickness="2" StrokeDashArray="4 2" />
+
+                            <Border Grid.Column="6" Background="{DynamicResource SuccessTintBrush}" BorderBrush="{DynamicResource SuccessBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="12,7">
+                                <TextBlock Text="Anthropic API" FontWeight="SemiBold" FontSize="12.5"
+                                           Foreground="{DynamicResource SuccessBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Side-by-side Landing & Transit Selectors -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                <TextBlock Text="专用锁定落地节点" FontWeight="Medium" />
+                                <controls:HelpTip TipTitle="Claude 专用锁定落地节点"
+                                                  TipText="指定 Claude 相关域名与客户端固定出口节点；启用后主代理自动重连或测速切换都不会改动此处。" />
+                            </StackPanel>
+                            <ComboBox ItemsSource="{Binding LandingOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="NodeId"
+                                      SelectedValue="{Binding SelectedLandingNodeId}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                <TextBlock Text="前置中转节点 (可选)" FontWeight="Medium" />
+                                <controls:HelpTip TipTitle="链式代理前置中转"
+                                                  TipText="本机先连接速度更稳的中转节点，再由中转出站经干净落地 IP 访问 Anthropic，适合直连落地机较慢的场景。" />
+                            </StackPanel>
+                            <ComboBox ItemsSource="{Binding TransitOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="NodeId"
+                                      SelectedValue="{Binding SelectedTransitNodeId}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Multi-Source Probe Report Card (Shown Immediately Right Below Pipeline When Active) -->
+            <Border Style="{StaticResource GlintCardBorder}" Margin="0,0,0,14"
+                    Visibility="{Binding ProbeSummary, Converter={StaticResource NullToVis}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal">
+                            <Border CornerRadius="8" Padding="9,3" Margin="0,0,10,0" VerticalAlignment="Center"
+                                    Background="{Binding ProbeSuccess, Converter={StaticResource BoolStatusBg}}">
+                                <TextBlock Text="{Binding ProbeSuccess, Converter={StaticResource BoolStatusText}}"
+                                           Foreground="{Binding ProbeSuccess, Converter={StaticResource BoolStatusBrush}}"
+                                           FontWeight="SemiBold" FontSize="11.5" />
+                            </Border>
+                            <TextBlock Text="{Binding ProbeSummary}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+
+                    <UniformGrid Columns="2" Visibility="{Binding HasProbeResult, Converter={StaticResource BoolToVis}}">
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,8,8">
+                            <StackPanel>
+                                <TextBlock Text="出口 IP 与地区库定位" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ProbeExitDisplay}" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="Cloudflare (claude.ai) 实见地区与协议" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ProbeCloudflareDisplay}" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="IP 属性与 ASN 纯净度评估" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ProbePurityDisplay}" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource GlintInsetBorder}">
+                            <StackPanel>
+                                <TextBlock Text="Anthropic API 响应" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ProbeApiDisplay}" FontFamily="Consolas" FontWeight="SemiBold" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <ui:InfoBar Title="风控与一致性排查提醒"
+                                Message="{Binding ProbeWarningsText}"
+                                Severity="Warning"
+                                IsOpen="True"
+                                IsClosable="False"
+                                Visibility="{Binding ProbeWarningsText, Converter={StaticResource NullToVis}}"
+                                Margin="0,10,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Card 2: Independent Claude Preset Switches (Routing / DNS / Kill Switch) -->
+            <Border Style="{StaticResource GlintCardBorder}" Margin="0,0,0,14">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Claude 预设联动开关" Style="{StaticResource SectionTitleStyle}" />
+                            <controls:HelpTip TipTitle="Claude 预设联动开关"
+                                              TipText="可在此单独开启或关闭 Claude 专用「分流规则」、「安全 DNS」与「WFP 断网保护」，每次切换滑块会立即保存并热重载内核（未连接时保存并立即同步 WFP）；点击顶部「一键配齐 Claude 全套防封」可一次全开。" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding StatusMessage}"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource InfoBrush}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="16,0,0,0"
+                                   Visibility="{Binding StatusMessage, Converter={StaticResource NullToVis}}" />
+                    </Grid>
+
+                    <!-- Switch 1: Routing Preset -->
+                    <Border Style="{StaticResource GlintInsetBorder}" Padding="13,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Border Style="{StaticResource GlintIconBadge}" Background="{DynamicResource BrandTintBrush}"
+                                        BorderBrush="{DynamicResource BrandTintBorderBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                    <ui:SymbolIcon Symbol="BranchFork24" FontSize="17" Foreground="{DynamicResource BrandPrimaryBrush}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Claude 防封分流预设" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                                        <controls:HelpTip TipTitle="Claude 权威防封分流规则说明"
+                                                          TipText="基于 Anthropic 官方 ARIN AS399358 网段与社区权威防泄露规则集，自动切至规则分流并注入 5 组高优先级 Claude 专属规则：&#x0a;1. Anthropic 官方 IP CIDR (160.79.104.0/21, 2607:6bc0::/32)：防止硬编码 IP 绕过域名分流；&#x0a;2. 核心与 MCP 资源域：claude.ai / anthropic.com / claudemcpclient.com / claudeusercontent.com；&#x0a;3. 遥测与风控关联域：statsig / sentry / intercom / fathom / datadoghq (含 browser-intake-us5-datadoghq)，防后台遥测触发双 IP 检测；&#x0a;4. 支付与人机验证同出口：stripe.com / challenges.cloudflare.com / hcaptcha.com，消除人机验证死循环；&#x0a;5. 桌面客户端与 CLI 进程：锁定 Claude.exe / claude.exe 强制走 Claude 通道；关闭则自动移除这 5 组规则。" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding RoutingPresetStatusText}" Style="{StaticResource MutedCaptionStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                             IsEnabled="{Binding IsApplyingPresetToggle, Converter={StaticResource InverseBool}}"
+                                             IsChecked="{Binding RoutingPresetEnabled}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Switch 2: DNS Preset -->
+                    <Border Style="{StaticResource GlintInsetBorder}" Padding="13,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Border Style="{StaticResource GlintIconBadge}" Background="{DynamicResource InfoTintBrush}"
+                                        BorderBrush="{DynamicResource InfoBorderBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                    <ui:SymbolIcon Symbol="GlobeSearch24" FontSize="17" Foreground="{DynamicResource InfoBrush}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Claude 防封 DNS 预设" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                                        <controls:HelpTip TipTitle="Claude 防封 · TUN FakeIP 安全 DNS"
+                                                          TipText="推荐用于 TUN 模式并兼顾系统代理模式：&#x0a;• Claude 及遥测/风控关联域（Datadog / Statsig / Sentry / Stripe 等）在 TUN 下直接返回虚拟 FakeIP（~0 ms 响应），真实域名交给 Claude 落地节点远端解析，彻底消除本地 DNS 查询；&#x0a;• 启用 strict_route 阻断物理网卡 53 端口防多网卡泄露，强制 ipv4_only 防脏 IPv6 池，并清空中国 ECS；&#x0a;• 非 A/AAAA 查询走阿里/Cloudflare 双加密 DoH + v1.14 乐观缓存，内网与对时域自动列入 FakeIP 排除名单；关闭则还原为常规均衡 DNS。" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding DnsPresetStatusText}" Style="{StaticResource MutedCaptionStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                             IsEnabled="{Binding IsApplyingPresetToggle, Converter={StaticResource InverseBool}}"
+                                             IsChecked="{Binding DnsPresetEnabled}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Switch 3: WFP Kill Switch Preset -->
+                    <Border Style="{StaticResource GlintInsetBorder}" Padding="13,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Border Style="{StaticResource GlintIconBadge}" Background="{DynamicResource DangerTintBrush}"
+                                        BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1" Margin="0,0,12,0">
+                                    <ui:SymbolIcon Symbol="Shield24" FontSize="17" Foreground="{DynamicResource DangerBrush}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Claude 断网保护预设" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                                        <controls:HelpTip TipTitle="Claude WFP 动态断网保护预设"
+                                                          TipText="基于 Windows Filtering Platform 易失动态会话：&#x0a;• 自动启用 WFP 断网保护并填入 Anthropic AS399358 官方 IP 段（160.79.104.0/21、2607:6bc0::/32）、全量 Claude 核心/MCP/Datadog/Statsig/Sentry/Intercom/Fathom/Stripe/Turnstile 域名并扫描加入桌面版 Claude.exe；&#x0a;• 程序退出时系统自动销毁会话解锁网卡，确保零直连泄露且不会造成永久断网。" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding KillSwitchPresetStatusText}" Style="{StaticResource MutedCaptionStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                             IsEnabled="{Binding IsApplyingPresetToggle, Converter={StaticResource InverseBool}}"
+                                             IsChecked="{Binding KillSwitchPresetEnabled}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 3: Compact 2-Column Core Anti-Risk Policies + Advanced Expander + Save Bar -->
+            <Border Style="{StaticResource GlintCardBorder}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <TextBlock Text="防风控核心策略" Style="{StaticResource SectionTitleStyle}" />
+                        <controls:HelpTip TipTitle="防风控核心策略"
+                                          TipText="点击右上角「一键配齐 Claude 全套防封」可自动开启全部 6 项核心防护并同步打开上方分流、TUN FakeIP DNS 与 WFP 断网保护联动开关；悬停任一项右侧「?」可查看细节。" />
+                    </StackPanel>
+
+                    <UniformGrid Columns="2" Margin="0,0,0,12">
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,8,8" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="强制远端 DNS 解析" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="强制远端 DoH / FakeIP 解析"
+                                                      TipText="TUN+FakeIP 下交由 Claude 落地机远端解析；RealIP 下通过 Claude 专属隧道 DoH 解析，杜绝国内污染与地域错配。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding ForceRemoteDns}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,0,8" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="IPv4 优先 (屏蔽 AAAA)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="屏蔽 AAAA 记录"
+                                                      TipText="拦截 Claude 域名的 IPv6 (AAAA) 解析响应，避开脏 IPv6 机房段触发的风控与验证码循环。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding ForceIpv4}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,8,8" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="禁用 UDP/443 (QUIC)" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="禁用 HTTP/3 QUIC"
+                                                      TipText="阻止 UDP 443 流量并回退至可靠 TLS TCP 连接，降低弱网丢包断流与协议指纹差异。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding BlockQuic}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,0,8" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="绑定遥测与资源域防双 IP" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="遥测与静态资源同路防封"
+                                                      TipText="将 claudeusercontent / claudemcpclient / datadoghq / statsig / sentry / intercom / fathom 一并锁定走 Claude 出口，消除国内外双 IP 特征。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding IncludeAuxiliaryDomains}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,8,0" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="阻断 WebRTC STUN 探测" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="阻断 Claude 进程 STUN 泄露"
+                                                      TipText="仅对 Claude.exe / claude.exe 进程丢弃 UDP 3478/19302 STUN 包防探出真实 IP，不影响其他语音软件。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding BlockWebRtcStun}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource GlintInsetBorder}" Margin="0,0,0,0" Padding="12,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Text="受限地区节点自动告警" FontWeight="Medium" />
+                                    <controls:HelpTip TipTitle="受限地区提醒"
+                                                      TipText="选中中国大陆、香港、澳门或未知地区节点作为 Claude 落地节点时给出高亮提醒。" />
+                                </StackPanel>
+                                <ui:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding WarnRestrictedRegion}" />
+                            </Grid>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- Collapsible Domains & Processes -->
+                    <Expander Style="{StaticResource GlintExpanderStyle}"
+                              Header="自定义 Claude 域名后缀与进程名 (高级)"
+                              IsExpanded="False"
+                              Margin="0,0,0,14">
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Claude 专属域名后缀 (每行一个)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <ui:TextBox Text="{Binding DomainsText}" AcceptsReturn="True" Height="124" VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Grid Margin="0,0,0,6">
+                                    <TextBlock Text="Claude 桌面 / CLI 进程名" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" HorizontalAlignment="Right" Content="自动检测 Claude 应用 / CLI" Padding="10,4" FontSize="11.5" Command="{Binding DetectClaudeAppsCommand}" />
+                                </Grid>
+                                <ui:TextBox Text="{Binding ProcessesText}" AcceptsReturn="True" Height="124" VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Grid>
+                    </Expander>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="保存并应用 Claude 预设" Padding="18,9" Command="{Binding SaveAndApplyCommand}" />
+                        <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="14,0,0,0"
+                                   Foreground="{DynamicResource InfoBrush}" FontWeight="Medium" TextWrapping="Wrap" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

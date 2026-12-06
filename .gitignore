@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.db
+.DS_Store
+Thumbs.db
+installer/publish/
+installer/output/
+assets/core/sing-box.exe
+assets/core/*.zip

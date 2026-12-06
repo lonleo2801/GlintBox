@@ -1,0 +1,82 @@
+<ui:FluentWindow x:Class="GlintBox.App.Dialogs.ImportDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="导入节点 / JSON / 订阅"
+                 Width="660"
+                 Height="550"
+                 WindowStartupLocation="CenterOwner"
+                 WindowBackdropType="Acrylic"
+                 Background="{DynamicResource WindowHostBackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 ExtendsContentIntoTitleBar="True">
+    <Grid Background="{DynamicResource AppCanvasBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="导入节点 / JSON / 订阅" ShowMaximize="False" ShowMinimize="False" />
+
+        <Grid Grid.Row="1" Margin="20,6,20,18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource GlintDialogIconBadge}"
+                            Background="{DynamicResource InfoTintBrush}"
+                            BorderBrush="{DynamicResource InfoBorderBrush}">
+                        <ui:SymbolIcon Symbol="Globe24" FontSize="16" Foreground="{DynamicResource InfoBrush}" />
+                    </Border>
+                    <TextBlock FontSize="17" FontWeight="Bold" Text="导入分享链接、sing-box JSON 或 Clash YAML / 远程订阅"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="支持多行批量链接（vless/vmess/trojan/ss/hy2/tuic/anytls/wg/socks5）、机场订阅 URL 与原生配置文件。"
+                           Style="{StaticResource MutedCaptionStyle}" Margin="42,3,0,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="从剪贴板粘贴" Padding="12,7" Margin="0,0,8,0" Click="OnPasteClipboard" />
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="选择本地文件 (.json / .yaml / .txt)" Padding="12,7" Click="OnOpenFile" />
+            </StackPanel>
+
+            <Grid Grid.Row="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="160" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBox x:Name="SubNameBox" PlaceholderText="订阅 / 档案名称 (可选)" Margin="0,0,8,0" />
+                    <ui:TextBox x:Name="SubUrlBox" Grid.Column="1" PlaceholderText="或输入远程订阅 URL (支持 Base64 / sing-box JSON / Clash YAML)..." />
+                </Grid>
+
+                <ui:TextBox x:Name="ContentBox"
+                            Grid.Row="1"
+                            AcceptsReturn="True"
+                            TextWrapping="Wrap"
+                            VerticalScrollBarVisibility="Auto"
+                            PlaceholderText="在此粘贴多行分享链接 (vless://, vmess://, trojan://, ss://, hy2://, tuic://, anytls://, wg://, socks5://)&#x0a;或完整的 sing-box JSON / Clash YAML 内容..." />
+            </Grid>
+
+            <StackPanel Grid.Row="3" Margin="0,12,0,8">
+                <CheckBox x:Name="RawJsonModeCheck" Content="如果是完整 sing-box JSON，保留为「原始 JSON 直通配置」运行（不拆散为托管节点）" />
+                <CheckBox x:Name="UseProxyForSubCheck" Content="拉取远程订阅时通过当前本地代理端口" Margin="0,6,0,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="取消" Margin="0,0,8,0" Padding="14,7" Click="OnCancel" />
+                <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="确认导入" Padding="18,8" Click="OnConfirm" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>

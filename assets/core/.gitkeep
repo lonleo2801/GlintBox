@@ -1,0 +1,2 @@
+# Place SagerNet/sing-box Windows amd64 binary (sing-box.exe) here for local builds/packaging.
+# Tracked binaries are excluded via .gitignore and fetched automatically in CI releases.
