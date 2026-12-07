@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 4-point star -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L57.5,35.5 L69,39 L57.5,42.5 L54,54 L50.5,42.5 L39,39 L50.5,35.5 Z" />
+    <!-- Open prism box -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,56 L77,46 L77,64 L54,77 L31,64 L31,46 Z M35,51 L35,62 L52,71.5 L52,60.5 Z M73,51 L56,60.5 L56,71.5 L73,62 Z" />
+</vector>

@@ -1,4 +1,4 @@
-name: Release Windows Installer
+name: Release Multi-Platform (Windows + Android)
 
 on:
   push:
@@ -7,19 +7,48 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version without leading v (e.g. 1.0.0)'
+        description: 'Release version without leading v (e.g. 1.1.0)'
         required: true
-        default: '1.0.0'
+        default: '1.1.0'
 
 permissions:
   contents: write
 
 jobs:
-  build-installer:
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      version_code: ${{ steps.ver.outputs.version_code }}
+    steps:
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VER=$(echo "${{ github.event.inputs.version }}" | sed -E 's/^[vV]//' | xargs)
+          else
+            VER=$(echo "${{ github.ref_name }}" | sed -E 's/^[vV]//' | xargs)
+          fi
+          if [ -z "$VER" ]; then
+            echo "Unable to determine version" >&2
+            exit 1
+          fi
+          CORE_VER=$(echo "$VER" | cut -d- -f1)
+          MAJOR=$(echo "$CORE_VER" | cut -d. -f1)
+          MINOR=$(echo "$CORE_VER" | cut -d. -f2)
+          PATCH=$(echo "$CORE_VER" | cut -d. -f3)
+          MAJOR=${MAJOR:-1}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
+          VCODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: resolve-version
     runs-on: windows-latest
     env:
       SING_BOX_VERSION: '1.14.8'
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,8 +72,8 @@ jobs:
           Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
           $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "sing-box.exe" | Select-Object -First 1
           if (-not $exe) { throw "sing-box.exe not found inside downloaded archive" }
-          New-Item -ItemType Directory -Force -Path "assets/core" | Out-Null
-          Copy-Item -Path $exe.FullName -Destination "assets/core/sing-box.exe" -Force
+          New-Item -ItemType Directory -Force -Path "windows/assets/core" | Out-Null
+          Copy-Item -Path $exe.FullName -Destination "windows/assets/core/sing-box.exe" -Force
 
       - name: Ensure Inno Setup 6
         shell: pwsh
@@ -60,70 +89,230 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
-      - name: Resolve release version and build installer
-        id: pkg
+      - name: Build Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $ver = "${{ github.event.inputs.version }}".Trim().TrimStart('v', 'V')
-          } else {
-            $ver = "${{ github.ref_name }}".Trim().TrimStart('v', 'V')
-          }
-          if (-not $ver) { throw "Unable to determine release version" }
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version $ver
+          powershell -ExecutionPolicy Bypass -File windows\installer\build-installer.ps1 -Version "${{ needs.resolve-version.outputs.version }}"
 
       - name: Smoke test published app
         shell: pwsh
         run: |
-          & "installer\publish\win-x64\GlintBox.exe" --smoke-test
+          & "windows\installer\publish\win-x64\GlintBox.exe" --smoke-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Resolve release notes
-        id: notes
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: windows/installer/output/GlintBox-Setup-${{ needs.resolve-version.outputs.version }}-win-x64.exe
+
+  build-libbox:
+    runs-on: ubuntu-latest
+    env:
+      SING_BOX_VERSION: '1.14.8'
+    strategy:
+      fail-fast: false
+      matrix:
+        go_arch:
+          - arm64
+          - arm
+          - amd64
+    steps:
+      - name: Checkout SagerNet/sing-box v1.14.8
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.14.8
+          fetch-depth: 1
+
+      - name: Setup Go 1.26.11
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: libbox-go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: libbox-go-mod-
+
+      - name: Setup Android NDK r28
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+
+      - name: Setup OpenJDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build libbox.aar (${{ matrix.go_arch }})
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-          $tagName = "${{ steps.pkg.outputs.tag }}"
-          git fetch --force --no-tags origin "refs/tags/${tagName}:refs/tags/${tagName}"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $objType = (git cat-file -t "refs/tags/$tagName" 2>$null | Out-String).Trim()
-          $hasCustom = 'false'
-          $notesPath = Join-Path $env:RUNNER_TEMP "release_notes.md"
-          if ($objType -eq 'tag') {
-            $body = (git -c i18n.logOutputEncoding=utf-8 tag -l --format="%(contents)" $tagName | Out-String).Trim()
-            if (-not [string]::IsNullOrWhiteSpace($body)) {
-              $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-              [System.IO.File]::WriteAllText($notesPath, $body, $utf8NoBom)
-              $hasCustom = 'true'
-            }
-          }
-          "has_custom=$hasCustom" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          make lib_install
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          go run ./cmd/internal/build_libbox -target android -platform android/${{ matrix.go_arch }}
+          mkdir -p dist/${{ matrix.go_arch }}
+          mv libbox.aar dist/${{ matrix.go_arch }}/libbox.aar
+
+      - name: Upload libbox slice
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox-android-${{ matrix.go_arch }}
+          path: dist
+          compression-level: 0
+
+  build-android:
+    needs: [resolve-version, build-libbox]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GlintBox repository
+        uses: actions/checkout@v4
+        with:
+          fetch-tags: false
+
+      - name: Checkout SagerNet/sing-box v1.14.8 for merge_aar
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.14.8
+          path: .sing-box-tools
+          fetch-depth: 1
+
+      - name: Setup Go & JDK 17
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download and merge libbox.aar
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libbox-android-*
+          path: libbox-inputs
+
+      - name: Merge libbox slices into android/app/libs/libbox.aar
+        run: |
+          mkdir -p android/app/libs
+          cd .sing-box-tools
+          go run ./cmd/internal/merge_aar -output ../android/app/libs/libbox.aar ../libbox-inputs/libbox-android-*/*/libbox.aar
+          cd ..
+          rm -rf .sing-box-tools libbox-inputs
+
+      - name: Setup Android NDK r28
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+
+      - name: Update Android version properties
+        run: |
+          printf "VERSION_NAME=%s\nVERSION_CODE=%s\n" "${{ needs.resolve-version.outputs.version }}" "${{ needs.resolve-version.outputs.version_code }}" > android/version.properties
+
+      - name: Decode Release Keystore if configured
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/glintbox-release.jks"
+            echo "path=$RUNNER_TEMP/glintbox-release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test and build Android APKs
+        working-directory: android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          GLINTBOX_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          GLINTBOX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GLINTBOX_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GLINTBOX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Collect APKs
+        run: |
+          mkdir -p android-dist
+          cp android/app/build/outputs/apk/release/*.apk android-dist/
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: android-dist/*.apk
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [resolve-version, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository for tag notes
+        uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd release-files
+          sha256sum GlintBox-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Resolve release notes from annotated tag
+        id: notes
+        run: |
+          TAG_NAME="${{ needs.resolve-version.outputs.tag }}"
+          OBJ_TYPE=$(git cat-file -t "refs/tags/$TAG_NAME" 2>/dev/null || true)
+          HAS_CUSTOM="false"
+          NOTES_PATH="$RUNNER_TEMP/release_notes.md"
+          if [ "$OBJ_TYPE" = "tag" ]; then
+            BODY=$(git -c i18n.logOutputEncoding=utf-8 tag -l --format="%(contents)" "$TAG_NAME" | sed -e 's/[[:space:]]*$//')
+            if [ -n "$BODY" ]; then
+              printf '%s\n' "$BODY" > "$NOTES_PATH"
+              HAS_CUSTOM="true"
+            fi
+          fi
+          echo "has_custom=$HAS_CUSTOM" >> "$GITHUB_OUTPUT"
+          echo "path=$NOTES_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release (custom notes)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_custom == 'true'
+        if: steps.notes.outputs.has_custom == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.pkg.outputs.tag }}
-          name: GlintBox ${{ steps.pkg.outputs.tag }}
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: GlintBox ${{ needs.resolve-version.outputs.tag }}
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: false
           files: |
-            installer/output/GlintBox-Setup-${{ steps.pkg.outputs.version }}-win-x64.exe
-            installer/output/SHA256SUMS.txt
+            release-files/GlintBox-*
+            release-files/SHA256SUMS.txt
 
       - name: Publish GitHub Release (auto notes)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_custom != 'true'
+        if: steps.notes.outputs.has_custom != 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.pkg.outputs.tag }}
-          name: GlintBox ${{ steps.pkg.outputs.tag }}
+          tag_name: ${{ needs.resolve-version.outputs.tag }}
+          name: GlintBox ${{ needs.resolve-version.outputs.tag }}
           generate_release_notes: true
           files: |
-            installer/output/GlintBox-Setup-${{ steps.pkg.outputs.version }}-win-x64.exe
-            installer/output/SHA256SUMS.txt
+            release-files/GlintBox-*
+            release-files/SHA256SUMS.txt

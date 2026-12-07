@@ -1,3 +1,4 @@
+# Windows / .NET
 bin/
 obj/
 .vs/
@@ -6,7 +7,19 @@ obj/
 *.db
 .DS_Store
 Thumbs.db
-installer/publish/
-installer/output/
-assets/core/sing-box.exe
-assets/core/*.zip
+windows/installer/publish/
+windows/installer/output/
+windows/assets/core/sing-box.exe
+windows/assets/core/*.zip
+
+# Android / Gradle / Signing
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
+android/local.properties
+android/app/libs/*.aar
+*.jks
+*.keystore
+keystore.properties

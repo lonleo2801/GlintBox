@@ -1,0 +1,94 @@
+package com.glintbox.android
+
+import com.glintbox.android.core.storage.BackupService
+import com.glintbox.android.core.storage.UnauthorizedBackupException
+import com.glintbox.android.model.AppState
+import com.glintbox.android.model.BackupImportMode
+import com.glintbox.android.model.NodeProfile
+import com.glintbox.android.model.NodeProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupCompatibilityTest {
+    @Test
+    fun encryptedAndPlainBackup_RoundTripAndMergeWork() {
+        val state = AppState(
+            mixedPort = 7891,
+            activeNodeId = "n1",
+            nodes = listOf(
+                NodeProfile(
+                    id = "n1",
+                    name = "US 1",
+                    protocol = NodeProtocol.VLESS,
+                    server = "1.1.1.1",
+                    port = 443,
+                    uuid = "11111111-2222-3333-4444-555555555555"
+                )
+            )
+        )
+
+        val plainJson = BackupService.exportBackup(state, null)
+        assertFalse(BackupService.isEncryptedBackup(plainJson))
+        val restoredPlain = BackupService.importBackup(plainJson, AppState(), BackupImportMode.OVERWRITE, null)
+        assertEquals(7891, restoredPlain.mixedPort)
+        assertEquals(1, restoredPlain.nodes.size)
+
+        val encryptedJson = BackupService.exportBackup(state, "MyStrongPass!2026")
+        assertTrue(BackupService.isEncryptedBackup(encryptedJson))
+
+        var failedAuth = false
+        try {
+            BackupService.importBackup(encryptedJson, AppState(), BackupImportMode.OVERWRITE, "WrongPass")
+        } catch (_: UnauthorizedBackupException) {
+            failedAuth = true
+        }
+        assertTrue(failedAuth)
+
+        val restoredEnc = BackupService.importBackup(encryptedJson, AppState(), BackupImportMode.OVERWRITE, "MyStrongPass!2026")
+        assertEquals(7891, restoredEnc.mixedPort)
+        assertEquals("US 1", restoredEnc.nodes.first().name)
+
+        val existing = AppState(
+            mixedPort = 7890,
+            nodes = listOf(
+                NodeProfile(id = "n2", name = "JP 1", protocol = NodeProtocol.TROJAN, server = "2.2.2.2", port = 443, password = "pw")
+            )
+        )
+        val merged = BackupService.importBackup(encryptedJson, existing, BackupImportMode.MERGE, "MyStrongPass!2026")
+        assertEquals(7890, merged.mixedPort)
+        assertEquals(2, merged.nodes.size)
+    }
+
+    @Test
+    fun decryptRealWindowsEncryptedGlintBoxJson_PreservesNodesAndClaudePreset() {
+        val windowsVector = """
+{
+  "formatVersion": 1,
+  "appName": "GlintBox",
+  "exportedAt": "2026-12-07T15:46:37.744235+00:00",
+  "encrypted": true,
+  "kdf": "PBKDF2-SHA256",
+  "iterations": 100000,
+  "saltBase64": "eyfy1Pxl9Fjmv\u002BhorvKdSw==",
+  "nonceBase64": "2HRgSphPHsjDSvcE",
+  "tagBase64": "DUnvnXuqOXoSFxw6ZmKEIQ==",
+  "ciphertextBase64": "MxwQFWifXXjR2bKovDTIf683i0Cik9oXAzjCYgAaYRhpDlqnsCtXK7CwlVRD3dP0h0u8eHRZAnhVmVstZ3mPr5XFIVJSxJdlKcausByHtDswA3iJQrFNxsQUJUj6QduEexoXTNrCQ8It16cdnZzsTTsr2SEGoVeQPiOKxlZL\u002BDXB41zphr0KiKZu9Z\u002ByTpmGRR/BZ\u002B6lRcdZrZ21qw2SanGaZFlhtyupJQbHsqTFDboBY2fzY2PA3nV\u002Bs5GFLHXE9pAyfVgNumiMgkbXKtQcTcvSAQoLCb05pfSv7da\u002BuxZiMe5Oc0VsxVmr3SMN4hpaecuaiG0L7QEaQTsUGuHiGVNxfxMlt8Sgu5ve/6a9ioTpPjnqh17V5594G7GE6xqCYrT4KekHzOyr8zlUaF21vZb52wDihXuL24qjak6FSxn4Rpplb2ZYOS3ksRs//Hg6El6PLevsWkD34YL2odDjFlY9yxQ\u002Baoa684UfSIMSxdgNUQ29uO5OgY1R47mknRYq9q4rk8ohMoDXhpv3LrSXPIr9sha4PMDL13eafKNViaOOSPn96duFKNtwxgHivJHgRMepGwXBF2Mrf\u002BMriLZkMR1nNwUtFyDbr0dAj8Gl6Hjj1p36P493TGsfVpNMvjxX8cv8KlCGmwKIhl1cbmt58riTbTRDziPzc5aIt36e7ECq\u002BsNipZfIe6/dWYORS33b7SL35SD4oLmmfd2UpJVYLPfOPE3KXQV9RAXA4/V\u002BYAuoUXpEfi7iWL62wKGseRjgWAQGpHha52A8A7H4\u002BiDRu6h5NxcEb8fCtPvgQRVUPGpbiGdRFHbUq0QuFC5SPpOS/ooQfx9q3ybYGCLtOJfFeXoqupe4I\u002B1zShChiNR1PrXz94jrFECWi38mKYiNmJj68Sy3CJHbVheXXMyj8SvX4lcbPl4B0kxqBZVAbrAmU2\u002B5X6TYvd0rQkIwH8NLgK8tV6sljJNwGS2jE4Z89rbyeb2Z8MgQysicQ3\u002Bgib9ASuH5Zu42yMbgxrrLIikZuyQiJwVuBwMank879zbYGqQvjpT7au\u002BVbi2eq5ONI7ZxbsjO\u002BoBtNk44aps4\u002BxjrZr3cckeN7YMaBeHXCyveyPR7Aq\u002Bw60CpJzxI\u002BhfI3fpkyjfBe9d8TOIbjXfBopRGQgPH7kAY2GCq0YT9A5WTUheBN\u002BK/rWPQmPJUFKx3SV22CL5P9o3yl\u002BxZDel0RavMSIwbeTlrEY0jplAfJve1vLArrPrGdvVPWYqGr3sXGh\u002BdeQdeVvYryJzT8JV5he0SAgDLsJbOfOeXGT0ThptZTi\u002BHYJjvyrp9kst2dnLohQXuZMjlqNgHHkv/Z44p3UH/UeM21HA5poluQkuwO/hnMLJuja1Pi0Ynvgh41feiYb2xq7vymBRUXNZTY2s1EsxIj/FUWOaoDhqEbD1P7P5aEEK2tQwdaF3Dmx9jb8Z4ogO3tJq3yFh/gKe81HK2o4yFTAbGDhrUztQ7DxPcux8utoyrWOyIPa6UmrNMzPBVNMR3koGvHxAXY/IYMvgv0nMlxDJRxgMC06eXwAmsjVOu3QNyYBae\u002B7stuHSotqtd0ZD3/FMoAc7l/GJYJIr4Cg8ara10OHhqOOuRvOw3T4Rs5fiMczGONWDe\u002B88t1foMl9HUfF8pYSeQlwgMl1cIFTgeUSnJet2yR70AtqXmJR5QQqW9B7B5vC\u002BXWTSy154D1RS/eoY9jbkMPEz74wKdQVEZHNdcmb6bP\u002ByP77FL6FxwOO3rCMeFnFQiYBnAGsE6yOIk1wsZwXgdbAC4qlKXcr3qfS9m4H3KLsSQ6TYVvJyjmChv/y\u002BaiFgdBgM7gneFvnzWiXViizRY8JkHs4HubpTwwRlSsaMQgvHLfajqGCsw35F8XEBv0\u002BxWD4KrVGTrv6lpu8NMjiiZ7cQ6DZZK/5Yb4Fys2RdGizOcluXfCNXqnHU0iN/pJ6Eu/wy2AQwK45FV4Ox2Z7iIpJ6WwZ9p9DphluF4Q5FuupDTKc6ORBW7gqOUYfmRxMmR8eFvImUfXgoDabus7ajsT0uO5Bkyv1i2wx\u002BZ5AkmHPTGvLGy9eh6P0sVpw0k8t680rN3RWxjVLwJHKzWs2hlnlENnRxU8BV2GSJifT7gaEl\u002BeoKK\u002BzLBVhaiat0fF3NYmhmCXCTIyws18sktm\u002BSz5OXklk64EMuH8AlC4kyfUfigdpjz0\u002B4QnRWbBQZIWA8XBvrc\u002BbJ90IQNRrgeijylMPVJIPsnYQI2y2uZTwRFUSqaAZgr7N\u002BX4IESNvR8sbPUUgSZ8Jqg8nhA97QrgLwCnz9DHcFTZnfhC7DlvmAYsEJncjJykx7FxI0vghfevubDeCnrhdlboMmQvwQ9XjnYl/VgGYj7WZNIW43aLQnNd1vuMMIhph/iCx/s4n7Hy01yXSmjV6T8ZNNJ5idhdUKPC48APvz0meesk8TTxjcq8RJFZ9qpXO7rbVg0tfiR7p4lVUCeDB21dnZJaS5GPXaRfLzeoDYfx/GfrWMfiOMH\u002BHiJxRk72bCK/nXeEAAYKxcY6I0obNlUSeLpDfGAWOFDiKUpgGaA3xAoZ4zxkL222QjeMm2bYhe8FeAbLkMeYrkpXA0Knepx5L0lXzBF2FxCMP9FAo0QGD8N9G6RitTB4V946Q2R77XEiV5YHY2mq8QY0lKjHOlWhpc7VoHwVagAa5jlaFDU9BeB\u002BTyJbVhSy07bxSkQTlN3Y6rk5kSS4B0jVpMB7m\u002B/BNspJZWApCywOqFax2HzCEPh2wgI3opy95aKqmXu5Q/2tpI7vDzPksisGlSGW0lnPm0RnVnBLlmGbMW/jDk6xZYUwkV51tz8YO5siv4VFse16S4pH32gOt9afWx2Nu2Op9S0OzxlAMplEf4yB66lSsljKpQ3pKmIyHjzcFIY4Z0vszTMzeXr8FHzIcCDptzDvNFF683VMUh6UOpzzSwlQHoo4pDLChcOJ2Y3EddCUCtoW9O/Sd4DMstjNSpugehzXogkQgiQoUkTXQIHoH5/kJHsvIqGwUdLTTootH8vjTSNAoWnBkdrZkfR92egFeOt5kJ710CoQdL5efCJ88gAblDBQbSBs/8oYOqH4iqZ04j4AvjYZ7kCoWcjoSupduQF7ezdeJWkLbbU\u002BYcN7T6DGEm/guzNRfCVMpPJ0OA\u002BmBbJLq0VLeE/arAdFhq4ZBaiYUzRlFArqgBtOaRfHIZd5R7/pRwpH00bmh/hV9\u002B8xC6Ly7nxQeOPWj4dPjESblBsNiBD4adPzpsTGFuI/1lr2ohdjqX\u002BOY5IvwygiwAipZh7jlNAhEmnR2BT0Rjy2PRZnyWzxNeihyKjs6FFW8GyoWrmSBMza\u002BEc04O98nFTpk7kg29hk8dWzZ8yzVPHdkFR\u002BgY6acxyGB1Rb7K2vJmr6I8tMQ/3dhLrpZBTdXZaF2bJBQ1K6bXAq4J4F9\u002Br2X\u002Bc0sn003aCt2JckYhZkt1NZs7DZdoArP3aU88awHCIrv5RSd7YCQWDitxLAkil/UU4b7VOhcoYAqSqQ9jtlbMFR4vF/PUQG3oTHD3nj4dcA4zoL2KoaBGEYTwmHaN7F\u002BQ3sNnhY4YvIgawEBBqGG7R2SygXaWFXNyKjUPO3XUHwxcEtlGUGzIkoLDbT1ro0ZgyYDccj5JvB3nNKAbqFf9xenbVdDPGeGgvN9eer6wByJybAR1orBEGf\u002BlAbSQYlf6SCsUIz9xsgwGXzhkN8EexkGRoPHEevHfj4UZDx6Ahwe/aiaEGgDg7IS\u002BUldHTS3KMGjifJ8mpBWwhrS1pbSoQHPwpRxLS8qlaWXQ1N5WP1Wut9xLn0694qhBIHJ/IFREF5Kn4ZHfiMAFTEooBm9aSwc2FOshJYd8Ax6bewK/mGBOAZ6J189JEbfuGlLC0C2u\u002BiqYlX6vOxyHQBqSeRohU2mLbDl8XLYTG071xB89tnB1A5eGuzBR86IEwXPi280h2cP9A1D16nHojejgiryMVmKyKt2R9dlgx5fFops1kcv6syu9w67lCDTPzm3W3PIdTjKKOS3thADbR8mH1sOpC1Cz1NaZjefRkzgqsNQ6VINH8TGSz7BrosU06Nis/ny2rdjVygMxyO5wz9ADHMLffxYk5aDM14rwIRFvX/rBWXZ1h\u002BAPTMNJLN72aghHzV3gvBkXMtzLhesD\u002BVL1zSI5iaagXDFAqnZxDjilBmZbdKEv5lhMRqWKMEzwzRhj305vfbioPuapZaq8S7dZasf5thcOtXp1M94245sEykzNYrLeow0Q3gn3kM/hYym3edWbMwy60zW4fFzGKXLRVE5t97VEFldmIE21eD96MlgXxeUFqVYqNuHJN0fuh7KVdQsZx5gw\u002BHZlUFB0C9hp3trPaXtMTK3gxGtSGrhbGVzg4TAb3W1hStx7rmibHTzEnMBtzXjWhL2/7MCugIYasUiNYMZ1O\u002BmP5tkRK70vekNxWq4V22SYLNxFHOrqwRlO8okdW2IVmIzAA9\u002B7g9Lbcw0h7hXfS2EoSGVmjI0v6UnwAxTbDTMQylath3p0heVO7/rlqvZggq0L7xdK0LC20eATI4xLtszoT9QRJ7qoKOQL1a47xKFEDm\u002BffZv7xuUkUUeQdhVWkoRyiKcMFVdAgU7k\u002BRqcMwato51QurJzzkrWMV3Z4Dc3\u002BYdCEfRMbqLfVIzXedce6EDWy/VPeqiO5SAU08uvKFh1tIW06WqPq8nxCRX67Cwh3Mwo42M7AuiCGmfzjVNULlQ7ThTsP8Ai5P4IpzazWou0f7YdIHKdsBKrlWS2n3QgZGZIFZ47KvShSDKfV\u002BtfGqi79NKYc6ywe42GDbuJgDx7bITapzBi1ep5ppqMZsHcEkRntRAgR9QmXZIQvNwl\u002B1Qygg6GrEZyDZlk3twiMtusKIUly\u002BsZusZwcQG4k\u002B74dc6NyWCMqkVOEI/JWeU2P1jyTzTji1sqb50nwLpbXiUBdPHpFPF4N\u002BKRWlaG5ynTc2Eiq7lbexB\u002BFxfcIbPah4RPCIjniE3iFNo55JhCYkZbPnmJgP1wybKB0e9YsfYi48zBj/zZMs6y6opPmnf9Ozg24bfiPLjvV9xsSBdluJA0eogQWy096znDT\u002BHOSS/S6cgKtzPVgrBBOBL7Z9/8AC\u002B4ZZcZ/faoLqbLN7F8j3y37okE\u002B2m\u002Bf3tlALfTRdjhBzxrpC/Uzbv9AHxP5YWB3pjwjMug/yNZLBp8OinZ8xK0xv4b843UHf5lzigO32EOVi1/ADdJ/OqUCfDO/w/M7zuDgOURy9ePYQTLKQVnl7/CjSCUgWjC/O8VCBEv1dF2HMsQf7dWUJbn9WvDdernRRL9icNyrWIr7jLP3x\u002B9HvupKVjVf7Ma9NTgIHgImMACmPWiRHNUx4x\u002BI25Jvc3aFnRU5LGk/BG71Z3Mtm19e1n/cZiWPH9SjpsGQfk\u002BfKRDirDNYBRbCb/FgrNaBex781Cvp1Auf8AbRAWp6lBrt8uAQ642N8s7XvHw7b9LYMU1PAiMd4izJ12GF0As\u002Ba4Wv37ppACFqj4GBfI9mvg3J0morQD\u002BpeC3kwyzbQcicXHo/\u002By3D7UyJZ\u002BXCpzehx2fGUuiStp\u002BLdp6MeuRMklR6Z87GnUwKgnk8UyA\u002BPReZyqg0EqRrx9BxoCpQ54Ed0SQ2CZU40TLwzZDcwvH0\u002BgLk/If9WJjW5mskoc7N2Y6KN57hnXNcBLVhN7ILN7xr6C9Ev3oTPciDaet0Vbefn5VNUpLV0LyHJ4NwlRGhrah6PKlAICURrdf4WczKqHpi/godcY42TQk0QcHEqQCn3whHkgAG4wjO1IVvOzj\u002B2htWtGGO8vLAIngx3rE0ZR8BeVpzpMrDNq7Esd2HmsT5rYLtpr7pNNp3uMx74AAKZSgnHB/91GylNIAGqkMeNfnHApRtRxgkIRlCKQy6qTMIK2GLfybzQjyy11nSa/uvUC3jJ4GiETmphWRuBj0ExxTHG4zsIg/AoM18SdYpht5gJNQ7uQn7uWXp\u002B384LBMm1xLPKdLqqzfoTgFBd/ckA2SQldlu4UZdVpyumwxZbMzP6yEiMkyRXEzl3Jf8MiZjIv9VfaEI3nSwlSJy1VX\u002BhPGP8ejDqz8zvLcUbSE5h\u002BFeaG\u002BDZjw3vTXOGZPXVQuJbzUf2Dx6Gk2ptirOw9VNTSPnr2KwT2lFuzUsuyOHyfEMRoaJpMSNsorsajCdtF2ywjhlPF3G9TaQyKmiG8MmWMOPU7ui848VYJrPIugdgFX4ov7cX3C5Pfspx80O4P0ofgdFfoTpfymBBPDhTGcOJVTEMo1VE42RaZsJUFxIvhWyhBnHoJyFqPeU77LDtH5S/Wm\u002B4C/UqE7sWme\u002Bybvf1ZLJyinBtL2/fhiU7Ws8/ziZMmMcu7XuGOa0ALoJ3sKwLv7SEARPobz9wzRcStIUZG9eFznb9TBr/Dz2C\u002BkSLmqKQl/xPhWt0PEJTIJRm3SBNQPzy9DfWQZ73xpXXcqlS39N8mmEwVkDwcV\u002BDoNfJFYICt9ybsP/M5KMUjStiQUs3JAD96PfgvPChFZ/DMTkgq7x1oUrM5bosZf3f5sZ88A5qrGHxCTTa/HJ1jYvJLvC/prPENaC0IZdiAN2RQLO5CzZxw4STXBZ2bppX45YferQsVLqx/CFyuugDT4k385pX2P6BPHRBi8wQAkYJZ\u002BFSjw\u002BnEAmOq90QPNTR1dutL7\u002BRV3gNsvjOtW2d7dUoRQLqzTW2RXRCNwqjHbcHScM3ICJmIXdFbaHplm\u002BwDD1Xs6hmdbNrrFYfMpGGTGZu97pOyNGvtQQf2TfTnKaj990\u002B7BbJ1YtwwMi8z3CCKsRQqwoBFVnUc5s16nZDmeNYX0vL\u002BG53d6KgwG4I3rUz1qW2fSQzQ/4vp5sOUUVBU\u002BXUu5ODb9bCkNfAZkLUiqlREYGEXsOhjuu/xx852FHmXK1IODfBf3jsffy4ZIaWtr\u002BsLOKRPd4JTyhqJQBqGq1qw2UKAPMG5nNhNMlmGlzIiaJb66AO3VqN32VKdBMOQ2864LDWk5ln2/1c3egXijQY7/FEtUdrd3xt0IML\u002Bb0C//ad/vrg5cxHiF3fOXd\u002BC9qEtCnUpy7DKMXC4nyn/hmmPT9\u002BdGu61tBtd2p3WQYmL8Jol6/MIvcGCv5gjaC1uLddtueMY\u002BcDee/Qwab122VeNfJFD6fWFTclSF7lvQp1Bso/yM4ckqZcvNtmuCsxW2U5y7clCCNxNkrfqApgL5gcUfX49\u002BX2YeimNeQaSBiOH0Qu5GhAL5kIj3CvDSW6Th3VSl5C\u002BArLHesXktFQLbB7xUy0gi5m79XZi1TDXFr1PnEI/VhOleSVIm7DcqJHTOvso2Ouppl7YD5vh6aDqgn8NX54OPPpUamtx15UNkDtQzvU/s/YwUDME20ggGpFwZV8Dky9kbqr53kwv7n8cOEdeoDQosP5LrMNapgrn4GYN5LwEropDmRdDg\u002Bhyfo9Ohm6XsICm8ZAwKIyaNZVSixZGVv1acjt3EhuZwiQ9TPqiaOqpj2TZYEjLX1lEE6RtcPiXgfXN1NXgGqLCd/5wJ3h/8jDNrSj8QpG3s4y4TkOrkrpm1bRWOdG6iOxwBO7V/oL0s\u002Bi0Q6c63\u002BTxKVLSlUls6b0W4Bpxh1cmGwgN1R3RSLBTU456izPM/VOS4Z771ze/fOwQRXj8lUjqQXMzFmPOmTV1tjwBajV2h74KOKol4zcWiz00euq53gEA\u002B2MoMC/bjSMiGN5hIlKkLD/iTyxEOpAWFNnoIabK\u002BJP\u002BeDNoarc0kVQDtgVpKvH7xrFubEfF5MJg5b6cIAz/fDwtsasDk3YjNml7KBWR3yb4oVpA0FUWPz2qOh\u002BDsPbF8sIEptHzNq5yhDOTGfZ592d\u002B\u002B7J4vQy9mOQc1yzE2SOGsw9LuaELdoMKEgzngux2\u002BsRDZLk/yXy1aun124onFqvah0SsYkxMeBXIX6TSsBpJcGf4ikFAZLfKvT\u002BTkkzH\u002BmC07/jrjMdqhn9iNtaMdNo71C/is\u002BwwrqJ/2vwLE1pD9nc1nIC5ln3K5OCSicAsqF8b2bumYfODIndGSJAvrr1nV82KG6LOawDbwvnKz1WvrzuKeMPHsSj/EHuZqIxmG\u002BTXnUX4fp\u002Bd\u002BhA32EAq2LBYL\u002B4TaZ6WmKxCv8jrnU2FxtALeSovHLBgWhKH94A0GD7uTl46IiuXbMBcmSb\u002Be8iZGumTi3LB6Gs4OlLGUb3d7euJZ4V0Jgr9MRFYriOIyQSRbXIkmdk0NO8/YX45Z7aEPm6c1Y\u002Btnf\u002BBv5mBfX3RIK\u002BtwN5RrX0\u002BZYPsymOJ7h7FJgkAgY7m2D6jyPe2MIsxXsaxaGk/z2YSwPHtyy6egDgXeJLsHDVy3Iym0p1NGTombia2RBOddPA1lz66dA7d0ksbgGvSbf5N3ZLMcHLvWUh9/HXoUIX\u002BHPCxRZg3yCDmAhcwcgQ9G4CU1AUnqnAghVbwPJJAjBuWSjwXEitfmaxjT2slt5YxoIpmJz2DHE6d4jQksKWZVJ7eKE4QI\u002BkA9blYt8caxbxYNLALk1d7Odt7XA1k/quCZmK5QbGrFxDqZuFqei2sx6DmTSN/2sCFxVtOYQze9q09DGBKqsFN3CQ3NhHAppZYDg6Qq/Flf4PbxYc/GnKJPrk34I4RlBgsNBWAQvuNFAhUw08Tr8S\u002BGermRe0x6\u002BB0ajfsn0mUqdvKF652EkPOkqKdBIQpT6Bm5/dWqNxnEmH0juERWmacBe7aK9SqbK9r65RzY3PCJIA8hmmEiQgX2ZBZlu\u002B3ticsPnrYGlirmj8paHGv7LiTp6dDim\u002BNBgAo3AIbnde089nOaYGL5pKLyVuH2\u002B9f1r20ItCtFWyonEG9hZsDPTMIWwOtZu8sc07rW5jvkS36lZ93lTuB5DDwLOl1qaHNcQTBAcAH3AcERB73hj5T0H25CQ1aR\u002Bm2Eo5sABovtSUevaeJGUHCL\u002B6KH3l\u002BUXWXhMHT/CyRAhTxn\u002B/bSrKKuzIWOaWc2hUXZNPrjCl71dJvDlS0Q3c6hsu7AjMxYJm4jUby2wsITYVFzQPSuU37abqIYJlS1PaiRk/pHL/tJ4G\u002BWo7fv/c7ZMnQOcuKGAGzrIFTkDZ7aH54B8wnZnLbLlPzJChk/2dCHj1FeTHZCR0bukluG7epohp4DmVqAQjl57f40OK3CvLmgrjTHWNLKcXi7IzHIFXBrRO5SwZEtGpvON4MQeqgrZtb4EAAmLR42MWna8ty6x44CQ0\u002BNvyk/gtoWWwtfOzr7yRs05OkoS\u002B6Wu9zv\u002BffcI/on6vtwQxKrkLu7Fg5WqSU/xKZvmwn9HW6X9oHL9o48dQAQl8lqTjpInE5x9FmEj4Sm1dPr6txP4iNcWWRykdH\u002BW6HwwBWCyDamP0vihXJ4ZW/yC63IdglC3jKeAPPXKkoVzAPYGczdsuMdy766Ry78LX65HfPLi5nLC/tlCj5FBXgw3ZhY5lIWzxaG7o10O9F/SQmXeAiuSXWe49AjYICBqt9ihBILgzIX9zko9eZVjaG/n14bm\u002BWJlapXgg9SShuMKIGN3u0gitU2uhiy6HoPlBBrQCldqSfGV2lLPtKmjFsqIdffKymZyUjvQxeOZVAbNlbL3mrKWF6rqtQr61K\u002BfDW3Qtq2ZfI0N1EsGCeu1Jf1Ml6z53vdLxJ5yXrSTfv9F7RJk416yYE6ewW5m1wFMwjlr/a8Le5e\u002BLJ\u002B0jLgOnDUF9D2n7WR\u002BrESUclrfKvCBnInzw\u002BF0yDRsyxKSwbOMd0QOE8LN9a3piavwSwVPMUj5NEfm\u002BSr1wuRv0e7jSr0iklc3RCXPPgRY5KYlHRGm53\u002BUdmQbYezWY\u002BaQOo6UEdzKvIbHe1Tu/uAsKRmNHdTKP/ejtC0i/N0zW\u002BvM0qbX8beckeMod1HrNcdt2ted/73RxTzbAlwJ7bovSG\u002BVKzMpKs/hqPYzARp5C/fwuMUhNPINYDLm2FVl8R6sHxJxYuDeDzsJXoIWoW4qrKuEe05ukPIsHwDkATCQltbmOzTTm5DSARegCANnQbXaLbRhEenYuK819ZC9rmPS6Qo77\u002BWUcDewPe7nbYtZCuJnfRSY4SaBlxBLBvjyVBKOP/TqA0nuNxkPXpX\u002BApHSFtA7VeIjESzNlq4Odwxw3Xr59O9R/MzDiWDn4RaadWI9RnDnzFu0XFYhSDO07AC4rS887go9TSaipsSdig10HZwCTIP\u002BnT8xaX9UrPcP5Ea2n82VcupRq7bdVTdQo7lkxS9rXxOmb24uvY9axx34iWvdhDlQhamrfTihZeAOKO5wG8\u002Bl0qZXutU4nqVC8ElWHEkcuBeYa1rmYihlbbg2twKs/cR5/4TwpaUG0TQvdByxeTMTGEOPYFOuq5Fbmg3T7mwe5hkEwxRfw9P6grE2OApVrAUhBG8UAEprplyUzvnIhgkxgY2sloxkDEpuoEhH2NQq67d\u002BreSuBqSGpxziMuPSAOWF6zrTkhEDAXQcFBkKbwkjm1GUTsIRXFBtUIMxxrVUWT\u002BuwtqSOf\u002BCDdLbPIakty2\u002BVmWUSZDL3AT9RrglOdfXIQazqQ5S9eS2ipnwQib90auk5Q0k6srtQho51SLr7QOL\u002BmhZEFcj4iEhmm3Map7YL7\u002BkdVBrVI4OhflTESKOVLW7LnQSFqPcf7MuyE0AVyX6SX5gcLuGtdOuVur/JPpT1R6cY04un8VbC0xQ17CsF4/frT6WYiboANLqyEWIh\u002BmU2yADea04kr9C/nA0Z88U\u002BhMq2n1Dud2cuM4u2io0vXeFmej2YpYk\u002BQ6w8Oxvq65S5YtLZkf66MOJfcj6RPqWyU2Dnla/Y97WxPUjQ6VSZ65WD06yFbsSsXVKYEvt\u002B\u002BYysCklNMmfgXgQEjJ2bDIJgq5y6A1WFYA6FMasd629Rtvj4W\u002BVHeY/ogKg6LPxirSYhiNtv0j1NPtN/lTzrTPpHsFEaM2tfsiC62C6y8QGpy4nVwjHHWfIpP2RahzjbS9MoBCPB85y8ghGM0WTD4fWEMPuIkyINbilK5YzWDQweho44qB1L2MIBFVXXMN4eDDX5e9pqdguxicpLoWOYSL6lwAxQSf8eaCTTzrxqFbUgkuOmmMex\u002BnNQ63l70P3H7cPeKEJUUquv2IZbcANMCL\u002Bd6ydSDa4IaITg69tgJmiQ72lEq1N18Va4cO9rG1ThdjclRhvUnNkjShJpiPPIuAt/TzzNTmvFakZ3PbBKOMOwt9r3PHqyQFbHNkFBXJesV8Ec\u002B/JWm9cejbpwIqhrXpy2frceygf/DJib1UzuIBBHVlJqf2alSFjsON8h9TEndAy4pS/ocb2G2D9vAFwXDx9odPopoPBNK1QeOucxeDdRs11\u002BujAx71TYdt78\u002B\u002BjAyQNj5P5WLzKO0eNxxCCh2vS4MsBKIYyf\u002B1NAhqabc5l/y3t4x\u002BlfnUZVfc\u002BqI7OuFX3JroVLtRH1uvSJA==",
+  "plainState": null
+}
+        """.trimIndent()
+
+        val restored = BackupService.importBackup(windowsVector, AppState(), BackupImportMode.OVERWRITE, "GlintCrossPass!2026")
+        assertEquals(7899, restored.mixedPort)
+        assertEquals("win_us_1", restored.activeNodeId)
+        assertTrue(restored.claudePreset.enabled)
+        assertEquals("win_us_1", restored.claudePreset.dedicatedNodeId)
+        assertEquals(1, restored.nodes.size)
+        val node = restored.nodes.first()
+        assertEquals("Windows US VLESS", node.name)
+        assertEquals(NodeProtocol.VLESS, node.protocol)
+        assertTrue(node.tls.realityEnabled)
+        assertEquals("PK123", node.tls.realityPublicKey)
+    }
+}
