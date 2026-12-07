@@ -329,28 +329,37 @@ public partial class NodesViewModel : ObservableObject
 
             if (res.Nodes.Count > 0)
             {
-                var starredSet = _controller.State.Nodes
-                    .Where(n => n.SubscriptionId == sub.Id && n.IsStarred)
-                    .Select(n => n.Name)
-                    .ToHashSet();
-
-                _controller.State.Nodes.RemoveAll(n => n.SubscriptionId == sub.Id);
-                foreach (var n in res.Nodes)
+                var merge = SubscriptionNodeMerger.MergeSubscriptionNodes(_controller.State, sub.Id, res.Nodes);
+                if (merge.HasSubstantiveChanges)
                 {
-                    if (starredSet.Contains(n.Name)) n.IsStarred = true;
-                    _controller.State.Nodes.Add(n);
+                    await _controller.ReloadIfConnectedAsync();
+                    Refresh();
+                    StatusMessage = string.IsNullOrEmpty(res.Error)
+                        ? $"订阅「{sub.Name}」更新成功 ({merge.MergedSubscriptionNodes.Count} 个节点：+{merge.AddedCount} / -{merge.RemovedCount} / ~{merge.UpdatedCount})" +
+                          (merge.ActiveNodeReplaced ? "，原节点已下架并自动切换替代节点" : "")
+                        : $"订阅更新失败: {res.Error}";
+
+                    if (_controller.State.AutoTest.Enabled && _controller.State.AutoTest.TestAfterImport)
+                    {
+                        _ = Task.Run(() => _controller.RunAutoNodeTestAsync("订阅更新后自动检测", merge.MergedSubscriptionNodes));
+                    }
+                }
+                else
+                {
+                    _controller.SaveState();
+                    Refresh();
+                    StatusMessage = string.IsNullOrEmpty(res.Error)
+                        ? $"订阅「{sub.Name}」节点无变化，保持当前连接"
+                        : $"订阅更新失败: {res.Error}";
                 }
             }
-
-            await _controller.ReloadIfConnectedAsync();
-            Refresh();
-            StatusMessage = string.IsNullOrEmpty(res.Error)
-                ? $"订阅「{sub.Name}」更新成功 ({res.Nodes.Count} 个节点)"
-                : $"订阅更新失败: {res.Error}";
-
-            if (res.Nodes.Count > 0 && _controller.State.AutoTest.Enabled && _controller.State.AutoTest.TestAfterImport)
+            else
             {
-                _ = Task.Run(() => _controller.RunAutoNodeTestAsync("订阅更新后自动检测", res.Nodes));
+                _controller.SaveState();
+                Refresh();
+                StatusMessage = string.IsNullOrEmpty(res.Error)
+                    ? $"订阅「{sub.Name}」未解析到可用节点，已保留现有节点与连接"
+                    : $"订阅更新失败: {res.Error}";
             }
         }
         finally

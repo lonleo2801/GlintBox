@@ -23,7 +23,9 @@ public static class NetworkInterfaceGuard
         "tailscale",
         "zerotier",
         "tap-windows",
-        "utun"
+        "utun",
+        "bluetooth",
+        "personal area network"
     };
 
     private static readonly string[] CompetingTunKeywords =
@@ -56,12 +58,17 @@ public static class NetworkInterfaceGuard
 
     public static bool IsVirtualOrTunAdapter(NetworkInterface ni)
     {
-        if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+        return IsVirtualOrTunAdapter(ni.Name, ni.Description, ni.NetworkInterfaceType);
+    }
+
+    public static bool IsVirtualOrTunAdapter(string? name, string? description, NetworkInterfaceType type = NetworkInterfaceType.Ethernet)
+    {
+        if (type is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
         {
             return true;
         }
 
-        var combined = $"{ni.Name} {ni.Description}";
+        var combined = $"{name} {description}";
         foreach (var kw in VirtualAdapterKeywords)
         {
             if (combined.Contains(kw, StringComparison.OrdinalIgnoreCase))

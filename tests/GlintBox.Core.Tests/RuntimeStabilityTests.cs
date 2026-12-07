@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using GlintBox.Core.Config;
 using GlintBox.Core.Models;
 using GlintBox.Core.Parsers;
@@ -669,5 +670,315 @@ public class RuntimeStabilityTests
         Assert.Equal("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", matched);
 
         Assert.Null(AppUpdaterService.ParseSha256FromChecksums(checksums, "MissingFile.exe"));
+    }
+
+    [Fact]
+    public void SubscriptionNodeMerger_NoChanges_ReusesIds_PreservesCache_AndSkipsReload()
+    {
+        var old1 = new NodeProfile
+        {
+            Id = "old_us_1",
+            SubscriptionId = "sub_1",
+            Name = "US-01",
+            Protocol = NodeProtocol.Vless,
+            Server = "us1.example.com",
+            Port = 443,
+            Uuid = "11111111-1111-1111-1111-111111111111",
+            IsStarred = true,
+            RegionCode = "US",
+            RegionDisplay = "美国",
+            LastLatencyMs = 88,
+            LastSpeedMbps = 42.5,
+            Tls = new TlsOptions { Enabled = true, ServerName = "us1.example.com", Alpn = new List<string> { "h2" } }
+        };
+        var old2 = new NodeProfile
+        {
+            Id = "old_jp_2",
+            SubscriptionId = "sub_1",
+            Name = "JP-01",
+            Protocol = NodeProtocol.Trojan,
+            Server = "jp1.example.com",
+            Port = 443,
+            Password = "secret",
+            RegionCode = "JP",
+            RegionDisplay = "日本",
+            LastLatencyMs = 54
+        };
+
+        var state = new AppState
+        {
+            ActiveNodeId = "old_jp_2",
+            Nodes = new List<NodeProfile> { old1, old2 }
+        };
+
+        var fetched = new List<NodeProfile>
+        {
+            new()
+            {
+                Id = "fresh_rand_1",
+                Name = "US-01",
+                Protocol = NodeProtocol.Vless,
+                Server = "US1.EXAMPLE.COM",
+                Port = 443,
+                Uuid = "11111111-1111-1111-1111-111111111111",
+                Tls = new TlsOptions { Enabled = true, ServerName = "us1.example.com", Alpn = new List<string> { "h2" } }
+            },
+            new()
+            {
+                Id = "fresh_rand_2",
+                Name = "JP-01",
+                Protocol = NodeProtocol.Trojan,
+                Server = "jp1.example.com",
+                Port = 443,
+                Password = "secret"
+            }
+        };
+
+        var merge = SubscriptionNodeMerger.MergeSubscriptionNodes(state, "sub_1", fetched);
+
+        Assert.False(merge.HasSubstantiveChanges);
+        Assert.Equal(0, merge.AddedCount);
+        Assert.Equal(0, merge.RemovedCount);
+        Assert.Equal(0, merge.UpdatedCount);
+        Assert.False(merge.ActiveNodeReplaced);
+        Assert.Equal("old_jp_2", state.ActiveNodeId);
+        Assert.Equal(2, state.Nodes.Count);
+        Assert.Equal("old_us_1", state.Nodes[0].Id);
+        Assert.True(state.Nodes[0].IsStarred);
+        Assert.Equal("US", state.Nodes[0].RegionCode);
+        Assert.Equal("美国", state.Nodes[0].RegionDisplay);
+        Assert.Equal(88, state.Nodes[0].LastLatencyMs);
+        Assert.Equal(42.5, state.Nodes[0].LastSpeedMbps);
+        Assert.Equal("old_jp_2", state.Nodes[1].Id);
+    }
+
+    [Fact]
+    public void SubscriptionNodeMerger_WithChanges_PreservesActiveAndClaudeAndRuleBindings()
+    {
+        var manualNode = new NodeProfile
+        {
+            Id = "manual_1",
+            Name = "Manual HK",
+            Protocol = NodeProtocol.Socks5,
+            Server = "127.0.0.1",
+            Port = 1080
+        };
+        var n1 = new NodeProfile
+        {
+            Id = "sub_n1",
+            SubscriptionId = "sub_1",
+            Name = "US-1",
+            Protocol = NodeProtocol.Vless,
+            Server = "us1.example.com",
+            Port = 443,
+            Uuid = "aaa",
+            RegionCode = "US",
+            LastLatencyMs = 120
+        };
+        var n2 = new NodeProfile
+        {
+            Id = "sub_n2",
+            SubscriptionId = "sub_1",
+            Name = "US-2",
+            Protocol = NodeProtocol.Hysteria2,
+            Server = "us2.example.com",
+            Port = 8443,
+            Password = "old_pw",
+            RegionCode = "US",
+            LastLatencyMs = 75
+        };
+        var n3Removed = new NodeProfile
+        {
+            Id = "sub_n3",
+            SubscriptionId = "sub_1",
+            Name = "SG-Old",
+            Protocol = NodeProtocol.Trojan,
+            Server = "sg-old.example.com",
+            Port = 443,
+            Password = "pw3",
+            RegionCode = "SG"
+        };
+
+        var state = new AppState
+        {
+            ActiveNodeId = "sub_n2",
+            ClaudePreset = new ClaudePresetConfig
+            {
+                Enabled = true,
+                DedicatedNodeId = "sub_n1",
+                ChainTransitNodeId = "manual_1"
+            },
+            CustomRules = new List<CustomRule>
+            {
+                new() { Name = "Pin US2", Action = RuleActionType.SpecificNode, TargetNodeId = "sub_n2" }
+            },
+            Nodes = new List<NodeProfile> { manualNode, n1, n2, n3Removed }
+        };
+
+        var fetched = new List<NodeProfile>
+        {
+            new()
+            {
+                Id = "tmp_1",
+                Name = "US-1",
+                Protocol = NodeProtocol.Vless,
+                Server = "us1.example.com",
+                Port = 443,
+                Uuid = "aaa"
+            },
+            new()
+            {
+                Id = "tmp_2",
+                Name = "US-2",
+                Protocol = NodeProtocol.Hysteria2,
+                Server = "us2.example.com",
+                Port = 8443,
+                Password = "new_pw"
+            },
+            new()
+            {
+                Id = "tmp_added",
+                Name = "JP-New",
+                Protocol = NodeProtocol.Trojan,
+                Server = "jp-new.example.com",
+                Port = 443,
+                Password = "pw4",
+                RegionCode = "JP"
+            }
+        };
+
+        var merge = SubscriptionNodeMerger.MergeSubscriptionNodes(state, "sub_1", fetched);
+
+        Assert.True(merge.HasSubstantiveChanges);
+        Assert.Equal(1, merge.AddedCount);
+        Assert.Equal(1, merge.RemovedCount);
+        Assert.Equal(1, merge.UpdatedCount);
+        Assert.False(merge.ActiveNodeReplaced);
+        Assert.Equal("sub_n2", state.ActiveNodeId);
+        Assert.Equal("sub_n1", state.ClaudePreset.DedicatedNodeId);
+        Assert.Equal("manual_1", state.ClaudePreset.ChainTransitNodeId);
+        Assert.Equal("sub_n2", state.CustomRules[0].TargetNodeId);
+
+        // Now test fallback when the active node itself is removed from the subscription
+        var fetchedWithoutActive = new List<NodeProfile>
+        {
+            new()
+            {
+                Id = "tmp_us1",
+                Name = "US-1",
+                Protocol = NodeProtocol.Vless,
+                Server = "us1.example.com",
+                Port = 443,
+                Uuid = "aaa"
+            },
+            new()
+            {
+                Id = "tmp_jp_new",
+                Name = "JP-New",
+                Protocol = NodeProtocol.Trojan,
+                Server = "jp-new.example.com",
+                Port = 443,
+                Password = "pw4",
+                RegionCode = "JP"
+            }
+        };
+
+        var removeActiveMerge = SubscriptionNodeMerger.MergeSubscriptionNodes(state, "sub_1", fetchedWithoutActive);
+        Assert.True(removeActiveMerge.ActiveNodeReplaced);
+        Assert.Equal("sub_n1", state.ActiveNodeId);
+    }
+
+    [Fact]
+    public void SingBoxProcessManager_StripAnsiEscapeCodes_RemovesColorSequences()
+    {
+        const string colored = "\x1B[31mERROR\x1B[0m [\x1B[38;5;108m123456\x1B[0m] connection failed";
+        Assert.Equal("ERROR [123456] connection failed", SingBoxProcessManager.StripAnsiEscapeCodes(colored));
+        Assert.Equal("plain log message", SingBoxProcessManager.StripAnsiEscapeCodes("plain log message"));
+        Assert.Equal(string.Empty, SingBoxProcessManager.StripAnsiEscapeCodes(null));
+    }
+
+    [Fact]
+    public void NetworkInterfaceGuard_IsVirtualOrTunAdapter_FiltersBluetoothPan()
+    {
+        Assert.True(NetworkInterfaceGuard.IsVirtualOrTunAdapter(
+            "蓝牙网络连接",
+            "Bluetooth Device (Personal Area Network)",
+            NetworkInterfaceType.Ethernet));
+
+        Assert.True(NetworkInterfaceGuard.IsVirtualOrTunAdapter(
+            "Bluetooth Network Connection",
+            "Bluetooth Personal Area Network",
+            NetworkInterfaceType.Ethernet));
+
+        Assert.False(NetworkInterfaceGuard.IsVirtualOrTunAdapter(
+            "WLAN",
+            "Intel(R) Wi-Fi 6E AX211 160MHz",
+            NetworkInterfaceType.Wireless80211));
+    }
+
+    [Fact]
+    public void GlintBoxController_ShouldSyncClaudeGroupWithMainNode_RespectsDedicatedNode()
+    {
+        var n1 = new NodeProfile { Id = "n1", Name = "Main" };
+        var n2 = new NodeProfile { Id = "n2", Name = "Claude" };
+
+        var followState = new AppState
+        {
+            Nodes = new List<NodeProfile> { n1, n2 },
+            ActiveNodeId = "n1",
+            ClaudePreset = new ClaudePresetConfig { Enabled = true, DedicatedNodeId = null }
+        };
+        Assert.True(GlintBoxController.ShouldSyncClaudeGroupWithMainNode(followState));
+
+        var missingDedicatedState = new AppState
+        {
+            Nodes = new List<NodeProfile> { n1 },
+            ActiveNodeId = "n1",
+            ClaudePreset = new ClaudePresetConfig { Enabled = true, DedicatedNodeId = "deleted_id" }
+        };
+        Assert.True(GlintBoxController.ShouldSyncClaudeGroupWithMainNode(missingDedicatedState));
+
+        var dedicatedState = new AppState
+        {
+            Nodes = new List<NodeProfile> { n1, n2 },
+            ActiveNodeId = "n1",
+            ClaudePreset = new ClaudePresetConfig { Enabled = true, DedicatedNodeId = "n2" }
+        };
+        Assert.False(GlintBoxController.ShouldSyncClaudeGroupWithMainNode(dedicatedState));
+
+        var disabledState = new AppState
+        {
+            Nodes = new List<NodeProfile> { n1 },
+            ActiveNodeId = "n1",
+            ClaudePreset = new ClaudePresetConfig { Enabled = false, DedicatedNodeId = null }
+        };
+        Assert.False(GlintBoxController.ShouldSyncClaudeGroupWithMainNode(disabledState));
+    }
+
+    [Fact]
+    public void WfpKillSwitchManager_ConcurrentDynamicSessions_DoNotCollide()
+    {
+        var notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe");
+        var cfg = new KillSwitchConfig
+        {
+            Enabled = true,
+            Scope = KillSwitchScope.SpecificApps,
+            ProtectedAppPaths = new List<string> { notepad }
+        };
+
+        using var wfp1 = new WfpKillSwitchManager();
+        using var wfp2 = new WfpKillSwitchManager();
+
+        Assert.True(wfp1.ApplyPolicy(cfg, singBoxExePath: null), $"WFP1 失败: {wfp1.LastError}");
+        Assert.True(wfp2.ApplyPolicy(cfg, singBoxExePath: null), $"WFP2 失败: {wfp2.LastError}");
+        Assert.True(wfp1.IsActive);
+        Assert.True(wfp2.IsActive);
+
+        wfp1.Disable();
+        Assert.False(wfp1.IsActive);
+        Assert.True(wfp2.IsActive);
+
+        wfp2.Disable();
+        Assert.False(wfp2.IsActive);
     }
 }

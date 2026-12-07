@@ -11,6 +11,7 @@ public sealed class WfpKillSwitchManager : IDisposable
     private IntPtr _engineHandle = IntPtr.Zero;
     private readonly List<ulong> _activeFilterIds = new();
     private bool _subLayerAdded;
+    private Guid _subLayerKey = Guid.NewGuid();
     private bool _isActive;
     private KillSwitchScope _activeScope;
     private int _installedFilterCount;
@@ -41,7 +42,6 @@ public sealed class WfpKillSwitchManager : IDisposable
     private const uint FwpMatchEqual = 0;
     private const uint FwpMatchFlagsAllSet = 6;
 
-    private static readonly Guid GlintBoxSubLayerKey = new("7A4E9C2D-51B8-4E63-8F29-6C3A1D8E4B52");
     private static readonly Guid FwpmLayerAleAuthConnectV4 = new(0xc38d57d1, 0x05a7, 0x4c33, 0x90, 0x4f, 0x7f, 0xbc, 0xee, 0xe6, 0x0e, 0x82);
     private static readonly Guid FwpmLayerAleAuthConnectV6 = new(0x4a72393b, 0x319f, 0x44bc, 0x84, 0xc3, 0xba, 0x54, 0xdc, 0xb3, 0xb6, 0xb4);
     private static readonly Guid FwpmConditionIpLocalAddress = new(0xd9ee00de, 0xc1ef, 0x4617, 0xbf, 0xe3, 0xff, 0xd8, 0xf5, 0xa0, 0x89, 0x57);
@@ -350,7 +350,7 @@ public sealed class WfpKillSwitchManager : IDisposable
                 ClearActiveFiltersInternal();
                 if (_subLayerAdded)
                 {
-                    var key = GlintBoxSubLayerKey;
+                    var key = _subLayerKey;
                     FwpmSubLayerDeleteByKey0(_engineHandle, ref key);
                     _subLayerAdded = false;
                 }
@@ -378,6 +378,7 @@ public sealed class WfpKillSwitchManager : IDisposable
         var allocs = new List<IntPtr>();
         try
         {
+            _subLayerKey = Guid.NewGuid();
             var session = new FwpmSession0
             {
                 SessionKey = Guid.NewGuid(),
@@ -405,7 +406,7 @@ public sealed class WfpKillSwitchManager : IDisposable
         {
             var sub = new FwpmSubLayer0
             {
-                SubLayerKey = GlintBoxSubLayerKey,
+                SubLayerKey = _subLayerKey,
                 DisplayData = CreateDisplayData("GlintBox SubLayer", "GlintBox KillSwitch SubLayer", allocs),
                 Weight = 0x7FFF
             };
@@ -648,7 +649,7 @@ public sealed class WfpKillSwitchManager : IDisposable
                 FilterKey = Guid.NewGuid(),
                 DisplayData = CreateDisplayData(name, "GlintBox KillSwitch Filter", allocs),
                 LayerKey = layer,
-                SubLayerKey = GlintBoxSubLayerKey,
+                SubLayerKey = _subLayerKey,
                 Weight = new FwpValue0 { Type = FwpUint8, Uint8 = weightVal },
                 NumFilterConditions = (uint)conditions.Length,
                 FilterCondition = condPtr,

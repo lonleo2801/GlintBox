@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using GlintBox.Core.Config;
 using GlintBox.Core.Models;
 using GlintBox.Core.Windows;
@@ -21,6 +22,7 @@ public sealed class SingBoxProcessManager : IDisposable
     private readonly SingBoxConfigGenerator _generator;
     private readonly object _procLock = new();
     private static readonly object ConsoleSignalLock = new();
+    private static readonly Regex AnsiEscapeRegex = new(@"\x1B\[[0-9;]*[A-Za-z]", RegexOptions.Compiled);
     private Process? _process;
     private bool _stoppingIntentionally;
     private bool _lastStartedWithTun;
@@ -133,9 +135,9 @@ public sealed class SingBoxProcessManager : IDisposable
         var stderrTask = proc.StandardError.ReadToEndAsync(ct);
         await proc.WaitForExitAsync(ct).ConfigureAwait(false);
 
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        var combined = string.Join(Environment.NewLine, new[] { stdout.Trim(), stderr.Trim() }.Where(s => !string.IsNullOrEmpty(s)));
+        var stdout = StripAnsiEscapeCodes(await stdoutTask.ConfigureAwait(false)).Trim();
+        var stderr = StripAnsiEscapeCodes(await stderrTask.ConfigureAwait(false)).Trim();
+        var combined = string.Join(Environment.NewLine, new[] { stdout, stderr }.Where(s => !string.IsNullOrEmpty(s)));
         return (proc.ExitCode == 0, combined);
     }
 
@@ -425,19 +427,28 @@ public sealed class SingBoxProcessManager : IDisposable
         }
     }
 
+    public static string StripAnsiEscapeCodes(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        return AnsiEscapeRegex.Replace(text, string.Empty);
+    }
+
     private void EmitRawSingBoxLine(string line, GlintLogLevel defaultLevel)
     {
+        var cleanLine = StripAnsiEscapeCodes(line).TrimEnd();
+        if (string.IsNullOrWhiteSpace(cleanLine)) return;
+
         var lvl = defaultLevel;
-        if (line.Contains("ERROR", StringComparison.OrdinalIgnoreCase) || line.Contains("FATAL", StringComparison.OrdinalIgnoreCase))
+        if (cleanLine.Contains("ERROR", StringComparison.OrdinalIgnoreCase) || cleanLine.Contains("FATAL", StringComparison.OrdinalIgnoreCase))
             lvl = GlintLogLevel.Error;
-        else if (line.Contains("WARN", StringComparison.OrdinalIgnoreCase))
+        else if (cleanLine.Contains("WARN", StringComparison.OrdinalIgnoreCase))
             lvl = GlintLogLevel.Warn;
-        else if (line.Contains("DEBUG", StringComparison.OrdinalIgnoreCase))
+        else if (cleanLine.Contains("DEBUG", StringComparison.OrdinalIgnoreCase))
             lvl = GlintLogLevel.Debug;
-        else if (line.Contains("INFO", StringComparison.OrdinalIgnoreCase))
+        else if (cleanLine.Contains("INFO", StringComparison.OrdinalIgnoreCase))
             lvl = GlintLogLevel.Info;
 
-        EmitLog(lvl, "sing-box", line);
+        EmitLog(lvl, "sing-box", cleanLine);
     }
 
     private void EmitLog(GlintLogLevel level, string source, string msg)

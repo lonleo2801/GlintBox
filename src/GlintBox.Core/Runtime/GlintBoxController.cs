@@ -116,40 +116,46 @@ public sealed class GlintBoxController : IDisposable
         };
     }
 
-    public void Initialize()
+    public void Initialize(bool skipHostRecovery = false)
     {
         RuleSets.EnsureBundledRuleSetsCopied(State);
 
-        var cleaned = NetworkInterfaceGuard.CleanupOrphanedSingBoxProcesses(ProcessManager.ResolveCoreExecutablePath(State));
-        if (cleaned > 0)
+        if (!skipHostRecovery)
         {
-            NetworkInterfaceGuard.FlushDnsCache();
-            AddLog(new LogEntryItem
+            var cleaned = NetworkInterfaceGuard.CleanupOrphanedSingBoxProcesses(ProcessManager.ResolveCoreExecutablePath(State));
+            if (cleaned > 0)
             {
-                Level = GlintLogLevel.Warn,
-                Source = "Recovery",
-                Message = $"检测到上次异常退出残留的 {cleaned} 个 GlintBox 内核进程，已自动清理。"
-            });
-        }
+                NetworkInterfaceGuard.FlushDnsCache();
+                AddLog(new LogEntryItem
+                {
+                    Level = GlintLogLevel.Warn,
+                    Source = "Recovery",
+                    Message = $"检测到上次异常退出残留的 {cleaned} 个 GlintBox 内核进程，已自动清理。"
+                });
+            }
 
-        if (SystemProxy.RepairCrashLeftoverIfNeeded())
-        {
-            NetworkInterfaceGuard.FlushDnsCache();
-            AddLog(new LogEntryItem
+            if (SystemProxy.RepairCrashLeftoverIfNeeded())
             {
-                Level = GlintLogLevel.Warn,
-                Source = "Recovery",
-                Message = "检测到上次异常退出残留的系统代理配置，已自动清理恢复。"
-            });
+                NetworkInterfaceGuard.FlushDnsCache();
+                AddLog(new LogEntryItem
+                {
+                    Level = GlintLogLevel.Warn,
+                    Source = "Recovery",
+                    Message = "检测到上次异常退出残留的系统代理配置，已自动清理恢复。"
+                });
+            }
         }
 
         ClashApi.Configure(State.ClashApiPort, State.ClashApiSecret);
         Store.SaveState(State);
 
         StopAutoTestLoop();
-        _autoTestLoopCts = new CancellationTokenSource();
-        var loopToken = _autoTestLoopCts.Token;
-        _ = Task.Run(() => PeriodicAutoTestLoopAsync(loopToken), loopToken);
+        if (!skipHostRecovery)
+        {
+            _autoTestLoopCts = new CancellationTokenSource();
+            var loopToken = _autoTestLoopCts.Token;
+            _ = Task.Run(() => PeriodicAutoTestLoopAsync(loopToken), loopToken);
+        }
     }
 
     public IReadOnlyList<LogEntryItem> GetLogsSnapshot()
@@ -670,6 +676,9 @@ public sealed class GlintBoxController : IDisposable
         }
     }
 
+    public static bool ShouldSyncClaudeGroupWithMainNode(AppState state) =>
+        state.ClaudePreset.Enabled && !state.Nodes.Any(n => n.Id == state.ClaudePreset.DedicatedNodeId);
+
     public async Task SwitchActiveNodeAsync(string nodeId)
     {
         var node = State.Nodes.FirstOrDefault(n => n.Id == nodeId);
@@ -692,6 +701,10 @@ public sealed class GlintBoxController : IDisposable
                 }
                 else
                 {
+                    if (ShouldSyncClaudeGroupWithMainNode(State))
+                    {
+                        await ClashApi.SwitchProxyAsync("claude", node.Tag).ConfigureAwait(false);
+                    }
                     AddLog(new LogEntryItem { Level = GlintLogLevel.Info, Source = "Proxy", Message = $"已切换主代理节点: {node.Name}" });
                 }
 
@@ -962,7 +975,7 @@ public sealed class GlintBoxController : IDisposable
         LogAdded?.Invoke(item);
     }
 
-    public async Task ShutdownAsync()
+    public async Task ShutdownAsync(bool skipHostCleanup = false)
     {
         if (Interlocked.Exchange(ref _shuttingDown, 1) == 1) return;
 
@@ -977,9 +990,15 @@ public sealed class GlintBoxController : IDisposable
             ksAcquired = await _killSwitchGate.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
             ClashApi.StopStreaming();
             await ProcessManager.StopAsync().ConfigureAwait(false);
-            SystemProxy.DisableAndRestore();
+            if (!skipHostCleanup)
+            {
+                SystemProxy.DisableAndRestore();
+            }
             KillSwitch.Disable();
-            NetworkInterfaceGuard.FlushDnsCache();
+            if (!skipHostCleanup)
+            {
+                NetworkInterfaceGuard.FlushDnsCache();
+            }
             _isConnected = false;
         }
         finally

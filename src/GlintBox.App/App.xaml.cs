@@ -25,6 +25,8 @@ public partial class App : Application
     private ServiceProvider? _serviceProvider;
     private GlintBoxController? _controller;
     private MainWindow? _mainWindow;
+    private bool _isSmokeTest;
+    private string? _smokeTempDir;
     private int _cleanedUp;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -59,6 +61,11 @@ public partial class App : Application
 
         var isSmokeTest = e.Args.Any(a => a.Equals("--smoke-test", StringComparison.OrdinalIgnoreCase));
         var isMinimized = e.Args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        _isSmokeTest = isSmokeTest;
+        if (isSmokeTest)
+        {
+            _smokeTempDir = Path.Combine(Path.GetTempPath(), $"glintbox_smoke_{Guid.NewGuid():N}");
+        }
 
         if (!isSmokeTest)
         {
@@ -85,11 +92,11 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         var services = new ServiceCollection();
-        ConfigureServices(services);
+        ConfigureServices(services, _smokeTempDir);
         _serviceProvider = services.BuildServiceProvider();
 
         _controller = _serviceProvider.GetRequiredService<GlintBoxController>();
-        _controller.Initialize();
+        _controller.Initialize(skipHostRecovery: isSmokeTest);
         if (!isSmokeTest && _controller.State.KillSwitch.Enabled)
         {
             await _controller.ApplyKillSwitchPolicyAsync();
@@ -338,7 +345,7 @@ public partial class App : Application
 
             _mainWindow.PrepareForExit();
             _mainWindow.Close();
-            await _controller.ShutdownAsync();
+            await _controller.ShutdownAsync(skipHostCleanup: true);
             Shutdown(0);
             return;
         }
@@ -358,9 +365,16 @@ public partial class App : Application
         }
     }
 
-    private static void ConfigureServices(IServiceCollection services)
+    private static void ConfigureServices(IServiceCollection services, string? customAppDataDir = null)
     {
-        services.AddSingleton<GlintBoxController>();
+        if (!string.IsNullOrWhiteSpace(customAppDataDir))
+        {
+            services.AddSingleton(_ => new GlintBoxController(new ConfigStore(customAppDataDir)));
+        }
+        else
+        {
+            services.AddSingleton<GlintBoxController>();
+        }
         services.AddSingleton<INavigationViewPageProvider, ServiceProviderPageProvider>();
 
         // ViewModels
@@ -442,11 +456,15 @@ public partial class App : Application
         {
             try
             {
-                Task.Run(() => _controller.ShutdownAsync()).Wait(TimeSpan.FromSeconds(7));
+                Task.Run(() => _controller.ShutdownAsync(skipHostCleanup: _isSmokeTest)).Wait(TimeSpan.FromSeconds(7));
                 _controller.Dispose();
             }
             catch { }
         }
         try { _serviceProvider?.Dispose(); } catch { }
+        if (!string.IsNullOrWhiteSpace(_smokeTempDir) && Directory.Exists(_smokeTempDir))
+        {
+            try { Directory.Delete(_smokeTempDir, recursive: true); } catch { }
+        }
     }
 }
