@@ -68,4 +68,33 @@ class AppUpdaterAndRedactorTest {
         assertFalse(clean.contains("secret_999"))
         assertFalse(clean.contains("token=xyz"))
     }
+
+    @Test
+    fun updaterExtractsAndroidOnlyReleaseNotes() {
+        val releaseJson = """
+            {
+              "tag_name": "v1.1.1",
+              "name": "GlintBox v1.1.1",
+              "body": "# GlintBox v1.1.1 (Windows + Android)\n\n## Windows\n- 优化电脑端更新说明\n\n## Android\n### 返回键修复\n- 修复国产手机连接问题\n- 按系统返回优先回到上级页面",
+              "html_url": "https://github.com/lonleo2801/GlintBox/releases/tag/v1.1.1",
+              "assets": [
+                { "name": "GlintBox-1.1.1-android-arm64-v8a.apk", "browser_download_url": "https://example.com/arm64.apk", "size": 22000000 }
+              ]
+            }
+        """.trimIndent()
+
+        val rel = AppUpdaterService.parseReleaseJson(releaseJson, listOf("arm64-v8a"))
+        assertNotNull(rel)
+        assertTrue(rel!!.releaseNotes.contains("修复国产手机连接问题"))
+        assertTrue(rel.releaseNotes.contains("### 返回键修复"))
+        assertFalse(rel.releaseNotes.contains("电脑端"))
+        assertFalse(rel.releaseNotes.contains("## Windows"))
+
+        val winOnly = """
+            ## Windows
+            - 仅桌面端修改
+        """.trimIndent()
+        assertEquals("", AppUpdaterService.extractPlatformReleaseNotes(winOnly, "android"))
+        assertEquals("Notes", AppUpdaterService.extractPlatformReleaseNotes("Notes", "android"))
+    }
 }

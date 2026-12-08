@@ -104,8 +104,12 @@ fun QrScannerScreen(
     }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val boundCameraProvider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    var isDisposed by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose {
+            isDisposed = true
+            runCatching { boundCameraProvider[0]?.unbindAll() }
             analysisExecutor.shutdown()
         }
     }
@@ -147,6 +151,8 @@ fun QrScannerScreen(
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                         cameraProviderFuture.addListener({
                             val cameraProvider = cameraProviderFuture.get()
+                            if (isDisposed) return@addListener
+                            boundCameraProvider[0] = cameraProvider
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }

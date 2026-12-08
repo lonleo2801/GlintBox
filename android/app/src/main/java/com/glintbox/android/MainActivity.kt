@@ -7,6 +7,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -260,6 +261,10 @@ private fun GlintMainScreen(
         context.startActivity(installIntent)
     }
 
+    BackHandler(enabled = subRoute != SubRoute.NONE) {
+        subRoute = SubRoute.NONE
+    }
+
     when (subRoute) {
         SubRoute.QR_SCANNER -> {
             QrScannerScreen(
@@ -476,9 +481,10 @@ private fun GlintMainScreen(
                     if (rel.assetSizeBytes > 0) {
                         Text("大小: ${FormatUtils.formatBytes(rel.assetSizeBytes)}", style = MaterialTheme.typography.labelSmall)
                     }
-                    if (rel.releaseNotes.isNotBlank()) {
-                        Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(
+                        rel.releaseNotes.ifBlank { "该版本暂无安卓端功能变更。" },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     updateProgress?.let { (dl, total) ->
                         if (total > 0) {
                             LinearProgressIndicator(

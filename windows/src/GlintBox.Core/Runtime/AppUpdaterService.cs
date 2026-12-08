@@ -37,6 +37,8 @@ public sealed class AppUpdaterService
 
     private static readonly Regex RepoPattern = new(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.Compiled);
     private static readonly Regex ChecksumLineRegex = new(@"^\s*([A-Fa-f0-9]{64})\s+\*?(.+?)\s*$", RegexOptions.Compiled);
+    private static readonly Regex MarkdownHeadingRegex = new(@"^\s*(#{1,6})\s+(.+?)\s*#*\s*$", RegexOptions.Compiled);
+    private static readonly Regex WinWordRegex = new(@"\bwin\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public static string GetCurrentAppVersion()
     {
@@ -173,7 +175,7 @@ public sealed class AppUpdaterService
             TagName = tag,
             Version = version,
             Name = string.IsNullOrWhiteSpace(name) ? tag : name,
-            ReleaseNotes = body,
+            ReleaseNotes = ExtractPlatformReleaseNotes(body, "windows"),
             HtmlUrl = htmlUrl,
             PublishedAt = publishedAt,
             AssetName = preferredAssetName ?? fallbackExeName ?? $"GlintBox-Setup-{version}-win-x64.exe",
@@ -204,6 +206,97 @@ public sealed class AppUpdaterService
             }
         }
 
+        return null;
+    }
+
+    public static string ExtractPlatformReleaseNotes(string? rawBody, string targetPlatform = "windows")
+    {
+        if (string.IsNullOrWhiteSpace(rawBody)) return string.Empty;
+
+        var target = targetPlatform.Trim().ToLowerInvariant();
+        var lines = rawBody.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        var foundAnyPlatformSection = false;
+        string? currentSection = null;
+        var currentSectionLevel = int.MaxValue;
+        var targetLines = new List<string>();
+        var commonLines = new List<string>();
+
+        foreach (var line in lines)
+        {
+            var m = MarkdownHeadingRegex.Match(line);
+            if (m.Success)
+            {
+                var level = m.Groups[1].Value.Length;
+                var title = m.Groups[2].Value.Trim();
+                var classified = ClassifyPlatformHeading(title);
+
+                if (classified is "windows" or "android")
+                {
+                    foundAnyPlatformSection = true;
+                    currentSection = classified;
+                    currentSectionLevel = level;
+                    continue;
+                }
+
+                if (classified == "common")
+                {
+                    currentSection = "common";
+                    currentSectionLevel = level;
+                    continue;
+                }
+
+                if (currentSection is not null && level <= currentSectionLevel)
+                {
+                    currentSection = null;
+                    currentSectionLevel = int.MaxValue;
+                }
+                else if (currentSection is not null)
+                {
+                    if (currentSection == target) targetLines.Add(line);
+                    else if (currentSection == "common") commonLines.Add(line);
+                }
+                continue;
+            }
+
+            if (currentSection == target) targetLines.Add(line);
+            else if (currentSection == "common") commonLines.Add(line);
+        }
+
+        if (!foundAnyPlatformSection)
+        {
+            return rawBody.Trim();
+        }
+
+        var targetText = string.Join('\n', targetLines).Trim();
+        var commonText = string.Join('\n', commonLines).Trim();
+        if (targetText.Length > 0 && commonText.Length > 0) return $"{targetText}\n\n{commonText}";
+        if (targetText.Length > 0) return targetText;
+        if (commonText.Length > 0) return commonText;
+        return string.Empty;
+    }
+
+    private static string? ClassifyPlatformHeading(string title)
+    {
+        var lower = title.Trim().ToLowerInvariant();
+        var isWin = lower.Contains("windows", StringComparison.Ordinal) ||
+                    lower.Contains("桌面端", StringComparison.Ordinal) ||
+                    lower.Contains("电脑端", StringComparison.Ordinal) ||
+                    lower.Contains("pc端", StringComparison.Ordinal) ||
+                    WinWordRegex.IsMatch(lower);
+        var isAndroid = lower.Contains("android", StringComparison.Ordinal) ||
+                        lower.Contains("安卓", StringComparison.Ordinal);
+
+        if (isWin && isAndroid) return null;
+        if (isWin) return "windows";
+        if (isAndroid) return "android";
+        if (lower.Contains("common", StringComparison.Ordinal) ||
+            lower.Contains("shared", StringComparison.Ordinal) ||
+            lower.Contains("通用", StringComparison.Ordinal) ||
+            lower.Contains("双端", StringComparison.Ordinal) ||
+            lower.Contains("全平台", StringComparison.Ordinal))
+        {
+            return "common";
+        }
         return null;
     }
 

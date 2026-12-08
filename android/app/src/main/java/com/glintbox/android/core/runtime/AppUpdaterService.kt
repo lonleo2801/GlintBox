@@ -43,6 +43,8 @@ object AppUpdaterService {
     const val DEFAULT_REPOSITORY = "lonleo2801/GlintBox"
     private val repoRegex = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
     private val checksumLineRegex = Regex("""^\s*([A-Fa-f0-9]{64})\s+\*?(.+?)\s*$""")
+    private val markdownHeadingRegex = Regex("""^\s*(#{1,6})\s+(.+?)\s*#*\s*$""")
+    private val winWordRegex = Regex("""\bwin\b""", RegexOption.IGNORE_CASE)
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     fun normalizeVersion(raw: String?): String {
@@ -117,7 +119,7 @@ object AppUpdaterService {
             tagName = tag,
             version = version,
             name = name,
-            releaseNotes = body,
+            releaseNotes = extractPlatformReleaseNotes(body, "android"),
             htmlUrl = htmlUrl,
             publishedAt = publishedAt,
             assetName = chosen?.name ?: "GlintBox-$version-android-universal.apk",
@@ -153,6 +155,88 @@ object AppUpdaterService {
             if (file.equals(assetName, ignoreCase = true)) {
                 return hash.uppercase()
             }
+        }
+        return null
+    }
+
+    fun extractPlatformReleaseNotes(rawBody: String?, targetPlatform: String = "android"): String {
+        if (rawBody.isNullOrBlank()) return ""
+
+        val target = targetPlatform.trim().lowercase()
+        val lines = rawBody.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        var foundAnyPlatformSection = false
+        var currentSection: String? = null
+        var currentSectionLevel = Int.MAX_VALUE
+        val targetLines = mutableListOf<String>()
+        val commonLines = mutableListOf<String>()
+
+        for (line in lines) {
+            val m = markdownHeadingRegex.matchEntire(line)
+            if (m != null) {
+                val level = m.groupValues[1].length
+                val title = m.groupValues[2].trim()
+                val classified = classifyPlatformHeading(title)
+
+                if (classified == "windows" || classified == "android") {
+                    foundAnyPlatformSection = true
+                    currentSection = classified
+                    currentSectionLevel = level
+                    continue
+                }
+
+                if (classified == "common") {
+                    currentSection = "common"
+                    currentSectionLevel = level
+                    continue
+                }
+
+                if (currentSection != null && level <= currentSectionLevel) {
+                    currentSection = null
+                    currentSectionLevel = Int.MAX_VALUE
+                } else if (currentSection != null) {
+                    if (currentSection == target) targetLines.add(line)
+                    else if (currentSection == "common") commonLines.add(line)
+                }
+                continue
+            }
+
+            if (currentSection == target) targetLines.add(line)
+            else if (currentSection == "common") commonLines.add(line)
+        }
+
+        if (!foundAnyPlatformSection) {
+            return rawBody.trim()
+        }
+
+        val targetText = targetLines.joinToString("\n").trim()
+        val commonText = commonLines.joinToString("\n").trim()
+        return when {
+            targetText.isNotEmpty() && commonText.isNotEmpty() -> "$targetText\n\n$commonText"
+            targetText.isNotEmpty() -> targetText
+            commonText.isNotEmpty() -> commonText
+            else -> ""
+        }
+    }
+
+    private fun classifyPlatformHeading(title: String): String? {
+        val lower = title.trim().lowercase()
+        val isWin = lower.contains("windows") ||
+            lower.contains("桌面端") ||
+            lower.contains("电脑端") ||
+            lower.contains("pc端") ||
+            winWordRegex.containsMatchIn(lower)
+        val isAndroid = lower.contains("android") || lower.contains("安卓")
+
+        if (isWin && isAndroid) return null
+        if (isWin) return "windows"
+        if (isAndroid) return "android"
+        if (lower.contains("common") ||
+            lower.contains("shared") ||
+            lower.contains("通用") ||
+            lower.contains("双端") ||
+            lower.contains("全平台")
+        ) {
+            return "common"
         }
         return null
     }

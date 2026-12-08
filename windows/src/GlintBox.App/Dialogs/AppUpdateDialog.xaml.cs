@@ -36,7 +36,7 @@ public partial class AppUpdateDialog : FluentWindow
             : release.AssetName;
 
         NotesText.Text = string.IsNullOrWhiteSpace(release.ReleaseNotes)
-            ? "该版本包含稳定性改进与功能更新（发布者未填写详细更新日志）。"
+            ? "该版本暂无 Windows 端功能变更。"
             : release.ReleaseNotes.Trim();
 
         ViewGithubBtn.IsEnabled = !string.IsNullOrWhiteSpace(release.HtmlUrl);

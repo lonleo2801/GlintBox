@@ -673,6 +673,44 @@ public class RuntimeStabilityTests
     }
 
     [Fact]
+    public void AppUpdaterService_ExtractPlatformReleaseNotes_FiltersByPlatform()
+    {
+        const string multiPlatformNotes = """
+            # GlintBox v1.1.1 (Windows + Android)
+
+            ## Windows
+            ### 交互优化
+            - 仅展示 Windows 端更新内容
+
+            ## Android
+            - 修复免 Root 国产手机连接问题
+            - 优化系统返回键逻辑
+            """;
+
+        var winNotes = AppUpdaterService.ExtractPlatformReleaseNotes(multiPlatformNotes, "windows");
+        Assert.Contains("仅展示 Windows 端更新内容", winNotes);
+        Assert.Contains("### 交互优化", winNotes);
+        Assert.DoesNotContain("国产手机", winNotes);
+        Assert.DoesNotContain("返回键", winNotes);
+
+        var androidNotes = AppUpdaterService.ExtractPlatformReleaseNotes(multiPlatformNotes, "android");
+        Assert.Contains("修复免 Root 国产手机连接问题", androidNotes);
+        Assert.DoesNotContain("Windows 端更新内容", androidNotes);
+
+        const string androidOnlyNotes = """
+            ## Android
+            - 仅安卓端更新
+            """;
+        Assert.Equal(string.Empty, AppUpdaterService.ExtractPlatformReleaseNotes(androidOnlyNotes, "windows"));
+
+        const string legacyNotes = """
+            ## 更新内容
+            - 旧版通用格式说明
+            """;
+        Assert.Equal(legacyNotes.Trim(), AppUpdaterService.ExtractPlatformReleaseNotes(legacyNotes, "windows"));
+    }
+
+    [Fact]
     public void SubscriptionNodeMerger_NoChanges_ReusesIds_PreservesCache_AndSkipsReload()
     {
         var old1 = new NodeProfile
