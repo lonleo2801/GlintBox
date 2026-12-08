@@ -284,13 +284,19 @@ jobs:
       - name: Checkout repository for tag notes
         uses: actions/checkout@v4
         with:
-          fetch-tags: true
+          fetch-tags: false
 
-      - name: Download all release artifacts
+      - name: Download Windows installer artifact
         uses: actions/download-artifact@v4
         with:
+          name: windows-installer
           path: release-files
-          merge-multiple: true
+
+      - name: Download Android APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apks
+          path: release-files
 
       - name: Generate unified SHA256SUMS.txt
         run: |
@@ -302,6 +308,7 @@ jobs:
         id: notes
         run: |
           TAG_NAME="${{ needs.resolve-version.outputs.tag }}"
+          git fetch --force --no-tags origin "refs/tags/$TAG_NAME:refs/tags/$TAG_NAME"
           OBJ_TYPE=$(git cat-file -t "refs/tags/$TAG_NAME" 2>/dev/null || true)
           HAS_CUSTOM="false"
           NOTES_PATH="$RUNNER_TEMP/release_notes.md"
