@@ -198,6 +198,24 @@ fun SettingsScreen(
                             Text("始终开启 VPN")
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("应用详情 / 自启动管理")
+                    }
+
+                    Text(
+                        text = "免 Root 国产手机（荣耀 MagicOS / 华为 / 小米 / OPPO / vivo）建议：在「应用详情 -> 应用启动管理 / 省电策略」中关闭自动管理、允许自启动与后台活动，并授予通知与电池优化白名单。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

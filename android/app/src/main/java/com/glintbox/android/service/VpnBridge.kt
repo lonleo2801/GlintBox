@@ -11,9 +11,15 @@ import com.glintbox.android.model.LogEntryItem
 import com.glintbox.android.model.RoutingMode
 import com.glintbox.android.model.TrafficSample
 import com.glintbox.android.model.VpnStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +32,11 @@ object VpnBridge {
     const val ACTION_STOP = "com.glintbox.android.STOP_VPN"
 
     private val jsonParser = Json { ignoreUnknownKeys = true }
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val logsWriteLock = Any()
+
+    @Volatile
+    private var startingWatchdogJob: Job? = null
 
     private val _vpnStatus = MutableStateFlow(VpnStatus.DISCONNECTED)
     val vpnStatus: StateFlow<VpnStatus> = _vpnStatus.asStateFlow()
@@ -54,38 +65,23 @@ object VpnBridge {
     private val callback = object : IGlintCallback.Stub() {
         override fun onStateChanged(status: String?, detail: String?, activeNodeId: String?) {
             val parsed = runCatching { VpnStatus.valueOf(status ?: "DISCONNECTED") }.getOrDefault(VpnStatus.DISCONNECTED)
-            _vpnStatus.value = parsed
-            _statusDetail.value = detail ?: parsed.label
-            if (!activeNodeId.isNullOrBlank()) {
-                _activeNodeIdFromService.value = activeNodeId
-            }
-            if (parsed == VpnStatus.DISCONNECTED) {
-                _traffic.value = TrafficSample()
-            }
+            publishState(parsed, detail ?: parsed.label, activeNodeId)
         }
 
         override fun onTrafficUpdated(upBytesPerSec: Long, downBytesPerSec: Long, totalUpBytes: Long, totalDownBytes: Long) {
-            val sample = TrafficSample(
-                uploadBytesPerSec = upBytesPerSec,
-                downloadBytesPerSec = downBytesPerSec,
-                totalUploadBytes = totalUpBytes,
-                totalDownloadBytes = totalDownBytes,
-                timestamp = System.currentTimeMillis()
-            )
-            _traffic.value = sample
-            val next = (_speedHistory.value + sample).takeLast(60)
-            _speedHistory.value = next
+            publishTraffic(upBytesPerSec, downBytesPerSec, totalUpBytes, totalDownBytes)
         }
 
         override fun onLogAppended(timestamp: Long, level: String?, source: String?, message: String?) {
             val lvl = runCatching { GlintLogLevel.valueOf(level ?: "INFO") }.getOrDefault(GlintLogLevel.INFO)
-            val entry = LogEntryItem(
-                timestamp = timestamp,
-                level = lvl,
-                source = source ?: "Core",
-                message = message.orEmpty()
+            publishLog(
+                LogEntryItem(
+                    timestamp = timestamp,
+                    level = lvl,
+                    source = source ?: "Core",
+                    message = message.orEmpty()
+                )
             )
-            _logs.value = (_logs.value + entry).takeLast(500)
         }
     }
 
@@ -98,10 +94,10 @@ object VpnBridge {
                 val statusName = svc.status
                 val detail = svc.statusDetail
                 val activeId = svc.activeNodeId
-                _vpnStatus.value = runCatching { VpnStatus.valueOf(statusName) }.getOrDefault(VpnStatus.DISCONNECTED)
-                _statusDetail.value = detail ?: _vpnStatus.value.label
-                if (!activeId.isNullOrBlank()) {
-                    _activeNodeIdFromService.value = activeId
+                val parsed = runCatching { VpnStatus.valueOf(statusName) }.getOrDefault(VpnStatus.DISCONNECTED)
+                // Do not clobber in-progress starting state if service hasn't processed onStartCommand yet
+                if (!(parsed == VpnStatus.DISCONNECTED && _vpnStatus.value == VpnStatus.STARTING)) {
+                    publishState(parsed, detail ?: parsed.label, activeId)
                 }
                 loadRecentLogs(svc.recentLogsJson)
             }
@@ -109,33 +105,88 @@ object VpnBridge {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            _vpnStatus.value = VpnStatus.DISCONNECTED
-            _statusDetail.value = "后台服务已断开"
+            bound = false
+            publishState(VpnStatus.DISCONNECTED, "后台服务已断开", null)
+        }
+    }
+
+    internal fun publishState(status: VpnStatus, detail: String, activeNodeId: String?) {
+        if (status != VpnStatus.STARTING) {
+            startingWatchdogJob?.cancel()
+            startingWatchdogJob = null
+        }
+        _vpnStatus.value = status
+        _statusDetail.value = detail
+        if (!activeNodeId.isNullOrBlank()) {
+            _activeNodeIdFromService.value = activeNodeId
+        }
+        if (status == VpnStatus.DISCONNECTED || status == VpnStatus.FAULTED) {
+            _traffic.value = TrafficSample()
+        }
+    }
+
+    internal fun publishTraffic(upBytesPerSec: Long, downBytesPerSec: Long, totalUpBytes: Long, totalDownBytes: Long) {
+        val sample = TrafficSample(
+            uploadBytesPerSec = upBytesPerSec,
+            downloadBytesPerSec = downBytesPerSec,
+            totalUploadBytes = totalUpBytes,
+            totalDownloadBytes = totalDownBytes,
+            timestamp = System.currentTimeMillis()
+        )
+        _traffic.value = sample
+        _speedHistory.value = (_speedHistory.value + sample).takeLast(60)
+    }
+
+    internal fun publishLog(entry: LogEntryItem) {
+        synchronized(logsWriteLock) {
+            _logs.value = (_logs.value + entry).takeLast(500)
         }
     }
 
     fun bind(context: Context) {
-        if (bound) return
+        if (bound && service != null) return
         val appCtx = context.applicationContext
         val intent = Intent(appCtx, GlintVpnService::class.java).apply {
             action = ACTION_BIND_UI
         }
-        bound = appCtx.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        bound = runCatching {
+            appCtx.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
     }
 
     fun startVpn(context: Context) {
         val appCtx = context.applicationContext
         bind(appCtx)
-        _vpnStatus.value = VpnStatus.STARTING
-        _statusDetail.value = "正在启动隧道..."
+        startingWatchdogJob?.cancel()
+        publishState(VpnStatus.STARTING, "正在启动隧道...", null)
+        appendLocalLog(GlintLogLevel.INFO, "VPN", "请求启动 VPN 服务...")
+
+        startingWatchdogJob = bridgeScope.launch {
+            delay(20_000L)
+            if (_vpnStatus.value == VpnStatus.STARTING) {
+                val hint = "启动超时（20s），请点击「查看日志排查原因」，或在手机「应用启动管理」关闭自动管理后重试"
+                appendLocalLog(GlintLogLevel.ERROR, "VPN", hint)
+                publishState(VpnStatus.FAULTED, hint, null)
+            }
+        }
+
         val intent = Intent(appCtx, GlintVpnService::class.java).apply {
             action = ACTION_START
         }
-        ContextCompat.startForegroundService(appCtx, intent)
+        try {
+            ContextCompat.startForegroundService(appCtx, intent)
+        } catch (e: Exception) {
+            val msg = "系统阻止启动后台 VPN 服务: ${e.message ?: e.javaClass.simpleName}"
+            appendLocalLog(GlintLogLevel.ERROR, "VPN", msg)
+            publishState(VpnStatus.FAULTED, msg, null)
+        }
     }
 
     fun stopVpn(context: Context) {
         val appCtx = context.applicationContext
+        startingWatchdogJob?.cancel()
+        startingWatchdogJob = null
+        GlintVpnService.requestStopIfRunning()
         val svc = service
         if (svc != null) {
             runCatching { svc.stopVpn() }
@@ -156,12 +207,13 @@ object VpnBridge {
     }
 
     fun appendLocalLog(level: GlintLogLevel, source: String, message: String) {
-        val entry = LogEntryItem(System.currentTimeMillis(), level, source, message)
-        _logs.value = (_logs.value + entry).takeLast(500)
+        publishLog(LogEntryItem(System.currentTimeMillis(), level, source, message))
     }
 
     fun clearLogs() {
-        _logs.value = emptyList()
+        synchronized(logsWriteLock) {
+            _logs.value = emptyList()
+        }
     }
 
     private fun loadRecentLogs(jsonStr: String?) {
@@ -180,7 +232,11 @@ object VpnBridge {
                 )
             }
             if (parsed.isNotEmpty()) {
-                _logs.value = parsed.takeLast(500)
+                synchronized(logsWriteLock) {
+                    if (_logs.value.isEmpty()) {
+                        _logs.value = parsed.takeLast(500)
+                    }
+                }
             }
         }
     }

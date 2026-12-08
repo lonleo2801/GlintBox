@@ -25,7 +25,9 @@ data class ConfigGenerationOptions(
     val ruleSetsDirectory: String = "",
     val cacheDbPath: String = "cache.db",
     val logLevel: String = "info",
-    val includeInterfaceNameInTun: Boolean = false
+    val includeInterfaceNameInTun: Boolean = false,
+    val tunStack: String = "gvisor",
+    val useLocalDnsBootstrap: Boolean = true
 )
 
 object SingBoxConfigGenerator {
@@ -262,31 +264,45 @@ object SingBoxConfigGenerator {
         val proxyAvailable = !remoteDetour.isNullOrEmpty()
 
         val bootstrapTag = "dns-bootstrap"
-        val normalizedBootstrap = normalizeBootstrapDns(dnsCfg.bootstrapDns)
-        if (normalizedBootstrap.startsWith("https://", ignoreCase = true) ||
-            normalizedBootstrap.startsWith("tls://", ignoreCase = true)
-        ) {
-            servers.add(
-                buildTypedDnsServer(
-                    bootstrapTag,
-                    normalizedBootstrap,
-                    inferDnsType(normalizedBootstrap),
-                    detour = null,
-                    domainResolver = null
-                )
-            )
-        } else {
+        val rawBootstrap = dnsCfg.bootstrapDns.trim()
+        val useAndroidLocalBootstrap = rawBootstrap.equals("local", ignoreCase = true) ||
+            (options.useLocalDnsBootstrap && (rawBootstrap.isEmpty() || rawBootstrap == "223.5.5.5"))
+
+        if (useAndroidLocalBootstrap) {
             servers.add(
                 jsonObj(
                     "tag" to JsonPrimitive(bootstrapTag),
-                    "type" to JsonPrimitive("udp"),
-                    "server" to JsonPrimitive(normalizedBootstrap),
-                    "server_port" to JsonPrimitive(53)
+                    "type" to JsonPrimitive("local")
                 )
             )
+        } else {
+            val normalizedBootstrap = normalizeBootstrapDns(rawBootstrap)
+            if (normalizedBootstrap.startsWith("https://", ignoreCase = true) ||
+                normalizedBootstrap.startsWith("tls://", ignoreCase = true)
+            ) {
+                servers.add(
+                    buildTypedDnsServer(
+                        bootstrapTag,
+                        normalizedBootstrap,
+                        inferDnsType(normalizedBootstrap),
+                        detour = null,
+                        domainResolver = null
+                    )
+                )
+            } else {
+                servers.add(
+                    jsonObj(
+                        "tag" to JsonPrimitive(bootstrapTag),
+                        "type" to JsonPrimitive("udp"),
+                        "server" to JsonPrimitive(normalizedBootstrap),
+                        "server_port" to JsonPrimitive(53)
+                    )
+                )
+            }
         }
 
-        if (!state.enableTun) {
+        val hasLocalDnsServer = !state.enableTun || options.useLocalDnsBootstrap
+        if (hasLocalDnsServer) {
             servers.add(jsonObj("type" to JsonPrimitive("local"), "tag" to JsonPrimitive("dns-local")))
         }
 
@@ -368,7 +384,7 @@ object SingBoxConfigGenerator {
             rules.add(
                 jsonObj(
                     "rule_set" to JsonArray(listOf(JsonPrimitive("geosite-private"))),
-                    "server" to JsonPrimitive(if (state.enableTun) domesticTag else "dns-local")
+                    "server" to JsonPrimitive(if (hasLocalDnsServer) "dns-local" else domesticTag)
                 )
             )
         }
@@ -550,7 +566,7 @@ object SingBoxConfigGenerator {
             tunMap["mtu"] = JsonPrimitive(1500)
             tunMap["auto_route"] = JsonPrimitive(true)
             tunMap["strict_route"] = JsonPrimitive(state.dnsOverride.tunStrictRoute)
-            tunMap["stack"] = JsonPrimitive("mixed")
+            tunMap["stack"] = JsonPrimitive(options.tunStack.ifBlank { "gvisor" })
             arr.add(JsonObject(tunMap))
         }
 

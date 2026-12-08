@@ -81,6 +81,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     companion object {
         private val libboxSetupDone = AtomicBoolean(false)
         private const val MAX_LOG_BUFFER = 500
+
+        @Volatile
+        private var activeInstance: GlintVpnService? = null
+
+        fun requestStopIfRunning() {
+            val inst = activeInstance ?: return
+            inst.serviceScope.launch { inst.stopVpnInternal() }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -258,8 +266,9 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
         override fun registerCallback(callback: IGlintCallback?) {
             if (callback == null) return
+            val callingPid = android.os.Binder.getCallingPid()
             synchronized(callbackLock) {
-                callbacks.register(callback)
+                callbacks.register(callback, callingPid)
             }
         }
 
@@ -273,6 +282,7 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         notification = ServiceNotification(this)
         configStore = ConfigStore(filesDir)
         ruleSetManager = RuleSetManager(configStore)
@@ -343,8 +353,16 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
 
             VpnBridge.ACTION_START, SERVICE_INTERFACE, null -> {
-                // Must enter foreground immediately before async setup on Android 12+
-                notification.startForegroundCompat("GlintBox", "正在启动隧道...")
+                try {
+                    // Must enter foreground immediately before async setup on Android 12+
+                    notification.startForegroundCompat("GlintBox", "正在启动隧道...")
+                } catch (e: Exception) {
+                    val msg = "无法启动后台通知服务: ${e.message ?: e.javaClass.simpleName}"
+                    appendLog(GlintLogLevel.ERROR, "VPN", msg)
+                    updateState(VpnStatus.FAULTED, msg, activeNodeId)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 serviceScope.launch { startOrReloadInternal(isReload = false) }
                 START_STICKY
             }
@@ -360,6 +378,9 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         if (receiverRegistered) {
             runCatching { unregisterReceiver(systemReceiver) }
             receiverRegistered = false
@@ -399,24 +420,31 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
             if (!isReload) {
                 updateState(VpnStatus.STARTING, "正在准备内核与规则集...", activeNodeId)
-                notification.startForegroundCompat("GlintBox", "正在启动隧道...")
             }
 
+            appendLog(GlintLogLevel.INFO, "VPN", "1/4 正在生成配置 (stack=${effectiveState.androidSettings.tunStack})...")
             val configJson = SingBoxConfigGenerator.generate(
                 effectiveState,
                 ConfigGenerationOptions(
                     ruleSetsDirectory = configStore.ruleSetsDir.absolutePath,
                     cacheDbPath = configStore.cacheDbFile.absolutePath,
                     logLevel = "info",
-                    includeInterfaceNameInTun = false
+                    includeInterfaceNameInTun = false,
+                    tunStack = effectiveState.androidSettings.tunStack,
+                    useLocalDnsBootstrap = true
                 )
             )
             ConfigStore.writeAtomic(configStore.candidateConfigFile, configJson)
 
+            appendLog(GlintLogLevel.INFO, "VPN", "2/4 正在启动默认网络监听...")
             DefaultNetworkMonitor.start(this) { newIface ->
                 reconnectSupervisor.onPhysicalNetworkSwitched(newIface)
             }
+            if (DefaultNetworkMonitor.defaultNetwork == null) {
+                appendLog(GlintLogLevel.WARN, "VPN", "暂未检测到可用物理网络（Wi-Fi/移动数据）")
+            }
 
+            appendLog(GlintLogLevel.INFO, "VPN", "3/4 正在初始化 libbox 内核与 TUN...")
             ensureLibboxInitialized()
             val server = ensureCommandServerStarted()
             val overrides = buildOverrideOptions(effectiveState)
@@ -440,13 +468,13 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             configStore.saveLastGoodConfig(configJson)
             persistConnectedFlag(true)
 
-            startLogClientIfNeeded()
             clashApi.configure(effectiveState.clashApiPort, effectiveState.clashApiSecret)
             clashApi.startStreaming()
             reconnectSupervisor.start()
 
             val activeName = resolveActiveNodeName()
             updateState(VpnStatus.CONNECTED, "已连接 · $activeName", activeNodeId)
+            serviceScope.launch { startLogClientIfNeeded() }
             notification.update(
                 status = VpnStatus.CONNECTED,
                 nodeName = activeName,
@@ -456,7 +484,7 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 force = true
             )
             GlintTileService.requestTileSync(this)
-            appendLog(GlintLogLevel.INFO, "VPN", "GlintBox 隧道启动完成 ($activeName)")
+            appendLog(GlintLogLevel.INFO, "VPN", "4/4 隧道启动完成 ($activeName)")
             true
         } catch (e: Exception) {
             val redacted = LogRedactor.redact(e.message ?: e.toString(), currentState)
@@ -541,11 +569,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun ensureLibboxInitialized() {
         if (!libboxSetupDone.compareAndSet(false, true)) return
         val baseDir = File(filesDir, "libbox").apply { mkdirs() }
+        val needFixStack = BuildConfig.DEBUG ||
+            Build.VERSION.SDK_INT in Build.VERSION_CODES.N..Build.VERSION_CODES.N_MR1 ||
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         val opts = SetupOptions().apply {
             setBasePath(baseDir.absolutePath)
             setWorkingPath(filesDir.absolutePath)
             setTempPath(cacheDir.absolutePath)
-            setFixAndroidStack(true)
+            setFixAndroidStack(needFixStack)
             setLogMaxLines(MAX_LOG_BUFFER.toLong())
             setDebug(BuildConfig.DEBUG)
             setCrashReportSource("GlintBox")
@@ -557,6 +588,8 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private fun ensureCommandServerStarted(): CommandServer {
         commandServer?.let { return it }
+        runCatching { Libbox.promoteOOMDraft() }
+        runCatching { Libbox.discardPowerReportDraft() }
         val server = Libbox.newCommandServer(this, this)
         server.start()
         commandServer = server
@@ -633,11 +666,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun autoDetectInterfaceControl(fd: Int) {
         if (!protect(fd)) {
-            throw IllegalStateException("VpnService.protect($fd) 失败")
+            appendLog(GlintLogLevel.DEBUG, "VPN", "protect($fd) 返回 false")
         }
     }
 
     override fun openTun(options: TunOptions?): Int {
+        if (prepare(this) != null) {
+            throw IllegalStateException("android: missing vpn permission")
+        }
         val opts = options ?: throw IllegalArgumentException("TunOptions 为空")
         runCatching { tunPfd?.close() }
         tunPfd = null
@@ -664,12 +700,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
 
         if (opts.autoRoute) {
-            runCatching {
-                val dnsIter = opts.dnsServerAddress
-                while (dnsIter.hasNext()) {
-                    val dnsAddr = dnsIter.next()
-                    if (!dnsAddr.isNullOrBlank()) {
-                        builder.addDnsServer(dnsAddr)
+            if (opts.dnsMode?.value != Libbox.DNSModeDisabled) {
+                runCatching {
+                    val dnsIter = opts.dnsServerAddress
+                    while (dnsIter.hasNext()) {
+                        val dnsAddr = dnsIter.next()
+                        if (!dnsAddr.isNullOrBlank()) {
+                            builder.addDnsServer(dnsAddr)
+                        }
                     }
                 }
             }
@@ -755,6 +793,9 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
         val pfd = builder.establish() ?: throw IllegalStateException("VpnService.Builder.establish() 返回空句柄")
         tunPfd = pfd
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            runCatching { setUnderlyingNetworks(null) }
+        }
         return pfd.fd
     }
 
@@ -797,69 +838,78 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Suppress("DEPRECATION")
     override fun getInterfaces(): NetworkInterfaceIterator {
         val result = mutableListOf<NetworkInterface>()
+        val seenNames = hashSetOf<String>()
         val connectivity = getSystemService(ConnectivityManager::class.java)
-        val networkByIfName = hashMapOf<String, android.net.Network>()
+        val sysByName = runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.associateBy { it.name }
+        }.getOrNull() ?: emptyMap()
 
         if (connectivity != null) {
-            for (net in connectivity.allNetworks) {
-                val ifName = runCatching { connectivity.getLinkProperties(net)?.interfaceName }.getOrNull()
-                if (!ifName.isNullOrBlank()) {
-                    networkByIfName[ifName] = net
+            val networks = runCatching { connectivity.allNetworks }.getOrNull().orEmpty()
+            for (net in networks) {
+                val linkProps = runCatching { connectivity.getLinkProperties(net) }.getOrNull() ?: continue
+                val caps = runCatching { connectivity.getNetworkCapabilities(net) }.getOrNull() ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                val name = linkProps.interfaceName?.takeIf { it.isNotBlank() } ?: continue
+                if (name == myTunInterfaceName || !seenNames.add(name)) continue
+
+                val cidrs = linkProps.linkAddresses.mapNotNull { la ->
+                    val rawIp = la.address?.hostAddress?.substringBefore('%')?.trim() ?: return@mapNotNull null
+                    if (rawIp.isEmpty()) null else "$rawIp/${la.prefixLength}"
                 }
+
+                val sysNi = sysByName[name]
+                    ?: runCatching { java.net.NetworkInterface.getByName(name) }.getOrNull()
+
+                var flags = 0
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    flags = flags or OsConstants.IFF_UP or OsConstants.IFF_RUNNING or OsConstants.IFF_BROADCAST or OsConstants.IFF_MULTICAST
+                }
+                if (sysNi != null) {
+                    runCatching {
+                        if (sysNi.isUp) flags = flags or OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+                        if (sysNi.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
+                        if (sysNi.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
+                        if (sysNi.supportsMulticast()) flags = flags or OsConstants.IFF_MULTICAST
+                    }
+                }
+
+                val mtuVal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    linkProps.mtu.takeIf { it > 0 } ?: runCatching { sysNi?.mtu }.getOrNull()?.takeIf { it > 0 } ?: 1500
+                } else {
+                    runCatching { sysNi?.mtu }.getOrNull()?.takeIf { it > 0 } ?: 1500
+                }
+
+                val libboxType = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                    else -> Libbox.InterfaceTypeOther
+                }
+                val dnsServers = linkProps.dnsServers.mapNotNull {
+                    it.hostAddress?.substringBefore('%')?.trim()?.takeIf { s -> s.isNotEmpty() }
+                }
+                val gateways = linkProps.routes.mapNotNull { route ->
+                    if (route.destination.prefixLength != 0) return@mapNotNull null
+                    val gw = route.gateway ?: return@mapNotNull null
+                    if (gw.isAnyLocalAddress) return@mapNotNull null
+                    gw.hostAddress?.substringBefore('%')?.trim()?.takeIf { s -> s.isNotEmpty() }
+                }
+                val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
+                val iface = NetworkInterface().apply {
+                    setIndex(DefaultNetworkMonitor.resolveInterfaceIndex(name))
+                    setMTU(mtuVal)
+                    setName(name)
+                    setAddresses(KotlinStringIterator(cidrs))
+                    setFlags(flags)
+                    setType(libboxType)
+                    setDNSServer(KotlinStringIterator(dnsServers))
+                    setGateway(KotlinStringIterator(gateways))
+                    setMetered(metered)
+                }
+                result.add(iface)
             }
-        }
-
-        val sysIfaces = runCatching { java.net.NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty()
-        for (ni in sysIfaces) {
-            val name = ni.name ?: continue
-            if (name == myTunInterfaceName) continue
-
-            val cidrs = ni.interfaceAddresses.mapNotNull { ia ->
-                val rawIp = ia.address?.hostAddress?.substringBefore('%')?.trim() ?: return@mapNotNull null
-                if (rawIp.isEmpty()) null else "$rawIp/${ia.networkPrefixLength}"
-            }
-
-            var flags = 0
-            runCatching {
-                if (ni.isUp) flags = flags or OsConstants.IFF_UP or OsConstants.IFF_RUNNING
-                if (ni.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
-                if (ni.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
-                if (ni.supportsMulticast()) flags = flags or OsConstants.IFF_MULTICAST
-                if (!ni.isLoopback && !ni.isPointToPoint) flags = flags or OsConstants.IFF_BROADCAST
-            }
-
-            val mappedNet = networkByIfName[name]
-            val caps = mappedNet?.let { runCatching { connectivity?.getNetworkCapabilities(it) }.getOrNull() }
-            val linkProps = mappedNet?.let { runCatching { connectivity?.getLinkProperties(it) }.getOrNull() }
-
-            val libboxType = when {
-                caps == null -> Libbox.InterfaceTypeOther
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
-                else -> Libbox.InterfaceTypeOther
-            }
-            val dnsServers = linkProps?.dnsServers?.mapNotNull {
-                it.hostAddress?.substringBefore('%')?.trim()?.takeIf { s -> s.isNotEmpty() }
-            }.orEmpty()
-            val gateways = linkProps?.routes?.mapNotNull { route ->
-                if (!route.isDefaultRoute) return@mapNotNull null
-                route.gateway?.hostAddress?.substringBefore('%')?.trim()?.takeIf { s -> s.isNotEmpty() }
-            }.orEmpty()
-            val metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-
-            val iface = NetworkInterface().apply {
-                setIndex(ni.index)
-                setMTU(runCatching { ni.mtu }.getOrDefault(1500))
-                setName(name)
-                setAddresses(KotlinStringIterator(cidrs))
-                setFlags(flags)
-                setType(libboxType)
-                setDNSServer(KotlinStringIterator(dnsServers))
-                setGateway(KotlinStringIterator(gateways))
-                setMetered(metered)
-            }
-            result.add(iface)
         }
         return KotlinNetworkInterfaceIterator(result)
     }
@@ -956,10 +1006,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (!nodeId.isNullOrBlank()) {
             activeNodeId = nodeId
         }
+        VpnBridge.publishState(status, detail, activeNodeId)
+        val selfPid = Process.myPid()
         synchronized(callbackLock) {
             val count = callbacks.beginBroadcast()
             try {
                 for (i in 0 until count) {
+                    val cookiePid = callbacks.getBroadcastCookie(i) as? Int
+                    if (cookiePid == selfPid) continue
                     runCatching {
                         callbacks.getBroadcastItem(i).onStateChanged(status.name, detail, activeNodeId.orEmpty())
                     }
@@ -971,10 +1025,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun broadcastTraffic(upBps: Long, downBps: Long, totalUp: Long, totalDown: Long) {
+        VpnBridge.publishTraffic(upBps, downBps, totalUp, totalDown)
+        val selfPid = Process.myPid()
         synchronized(callbackLock) {
             val count = callbacks.beginBroadcast()
             try {
                 for (i in 0 until count) {
+                    val cookiePid = callbacks.getBroadcastCookie(i) as? Int
+                    if (cookiePid == selfPid) continue
                     runCatching {
                         callbacks.getBroadcastItem(i).onTrafficUpdated(upBps, downBps, totalUp, totalDown)
                     }
@@ -999,10 +1057,14 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             logBuffer.addLast(entry)
         }
+        VpnBridge.publishLog(entry)
+        val selfPid = Process.myPid()
         synchronized(callbackLock) {
             val count = callbacks.beginBroadcast()
             try {
                 for (i in 0 until count) {
+                    val cookiePid = callbacks.getBroadcastCookie(i) as? Int
+                    if (cookiePid == selfPid) continue
                     runCatching {
                         callbacks.getBroadcastItem(i).onLogAppended(entry.timestamp, entry.level.name, entry.source, entry.message)
                     }

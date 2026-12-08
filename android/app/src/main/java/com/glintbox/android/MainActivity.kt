@@ -172,18 +172,32 @@ private fun GlintMainScreen(
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var pendingBackupJsonToImport by remember { mutableStateOf(initialBackupJson) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var askedNotificationPermission by remember { mutableStateOf(false) }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             viewModel.startVpn()
+        } else {
+            viewModel.showBanner("未授予系统 VPN 权限，请在系统弹窗中点击确定（荣耀/华为设备请检查应用分身或隐私空间冲突后重试）")
+        }
+    }
+
+    fun proceedToVpnPrepareAndStart() {
+        val prepareIntent = VpnService.prepare(context)
+        if (prepareIntent != null) {
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            viewModel.startVpn()
         }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    ) { _ ->
+        proceedToVpnPrepareAndStart()
+    }
 
     fun requestStartOrToggleVpn() {
         val running = viewModel.isVpnRunning()
@@ -196,16 +210,13 @@ private fun GlintMainScreen(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            if (!granted && !askedNotificationPermission) {
+                askedNotificationPermission = true
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
             }
         }
-        val prepareIntent = VpnService.prepare(context)
-        if (prepareIntent != null) {
-            vpnPermissionLauncher.launch(prepareIntent)
-        } else {
-            viewModel.startVpn()
-        }
+        proceedToVpnPrepareAndStart()
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -273,7 +284,8 @@ private fun GlintMainScreen(
         SubRoute.DNS_SETTINGS -> {
             DnsSettingsScreen(
                 config = state.dnsOverride,
-                onSave = { viewModel.saveDnsOverride(it) },
+                tunStack = state.androidSettings.tunStack,
+                onSave = { dns, stack -> viewModel.saveDnsOverride(dns, stack) },
                 onBack = { subRoute = SubRoute.NONE }
             )
         }

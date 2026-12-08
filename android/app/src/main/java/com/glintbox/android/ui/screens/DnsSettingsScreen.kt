@@ -40,7 +40,8 @@ import com.glintbox.android.model.DnsOverrideConfig
 @Composable
 fun DnsSettingsScreen(
     config: DnsOverrideConfig,
-    onSave: (DnsOverrideConfig) -> Unit,
+    tunStack: String = "gvisor",
+    onSave: (DnsOverrideConfig, String) -> Unit,
     onBack: () -> Unit
 ) {
     var enabled by remember(config) { mutableStateOf(config.enabled) }
@@ -52,9 +53,11 @@ fun DnsSettingsScreen(
     var strictRoute by remember(config) { mutableStateOf(config.tunStrictRoute) }
     var enableSniff by remember(config) { mutableStateOf(config.enableSniff) }
     var ipv6Strategy by remember(config) { mutableStateOf(config.ipv6Strategy) }
+    var selectedTunStack by remember(tunStack) { mutableStateOf(tunStack.ifBlank { "gvisor" }) }
     var forceDomesticText by remember(config) { mutableStateOf(config.forceDomesticDnsDomains.joinToString("\n")) }
     var forceRemoteText by remember(config) { mutableStateOf(config.forceRemoteDnsDomains.joinToString("\n")) }
     var ipv6Expanded by remember { mutableStateOf(false) }
+    var stackExpanded by remember { mutableStateOf(false) }
 
     val strategies = listOf(
         "prefer_ipv4" to "优先 IPv4",
@@ -62,6 +65,11 @@ fun DnsSettingsScreen(
         "prefer_ipv6" to "优先 IPv6",
         "ipv6_only" to "仅 IPv6",
         "as_is" to "保持默认"
+    )
+    val tunStacks = listOf(
+        "gvisor" to "gVisor（推荐，免Root国产手机兼容最佳）",
+        "mixed" to "Mixed（混合栈）",
+        "system" to "System（系统栈）"
     )
 
     Scaffold(
@@ -88,7 +96,8 @@ fun DnsSettingsScreen(
                                 ipv6Strategy = ipv6Strategy,
                                 forceDomesticDnsDomains = forceDomesticText.lines().map { it.trim() }.filter { it.isNotEmpty() },
                                 forceRemoteDnsDomains = forceRemoteText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                            )
+                            ),
+                            selectedTunStack
                         )
                         onBack()
                     }) {
@@ -160,6 +169,25 @@ fun DnsSettingsScreen(
                         DropdownMenuItem(
                             text = { Text("$label ($key)") },
                             onClick = { ipv6Strategy = key; ipv6Expanded = false }
+                        )
+                    }
+                }
+            }
+
+            ExposedDropdownMenuBox(expanded = stackExpanded, onExpandedChange = { stackExpanded = it }) {
+                OutlinedTextField(
+                    value = tunStacks.firstOrNull { it.first == selectedTunStack }?.second ?: selectedTunStack,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("TUN 网络栈") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = stackExpanded) },
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                )
+                ExposedDropdownMenu(expanded = stackExpanded, onDismissRequest = { stackExpanded = false }) {
+                    tunStacks.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = { selectedTunStack = key; stackExpanded = false }
                         )
                     }
                 }

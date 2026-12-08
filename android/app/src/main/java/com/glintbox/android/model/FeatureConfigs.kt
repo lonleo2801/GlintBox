@@ -159,5 +159,6 @@ data class AndroidSettings(
     val useDynamicColor: Boolean = true,
     val showNotificationSpeed: Boolean = true,
     val allowBypassVpn: Boolean = true,
-    val autoConnectOnBoot: Boolean = false
+    val autoConnectOnBoot: Boolean = false,
+    val tunStack: String = "gvisor"
 )

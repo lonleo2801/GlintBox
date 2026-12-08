@@ -50,7 +50,7 @@ object DefaultNetworkListener {
 
                 is NetworkMessage.Get -> {
                     if (fallback) {
-                        val active = connectivity.activeNetwork
+                        val active = findPhysicalActiveNetwork()
                         if (active != null) msg.response.complete(active)
                         else msg.response.completeExceptionally(IllegalStateException("missing default network"))
                     } else if (currentNetwork != null) {
@@ -102,7 +102,7 @@ object DefaultNetworkListener {
     suspend fun get(context: Context): Network {
         init(context)
         return if (fallback) {
-            connectivity.activeNetwork ?: error("missing default network")
+            findPhysicalActiveNetwork() ?: error("missing default network")
         } else {
             NetworkMessage.Get().run {
                 networkActor.send(this)
@@ -113,12 +113,41 @@ object DefaultNetworkListener {
 
     suspend fun stop(key: Any) = networkActor.send(NetworkMessage.Stop(key))
 
+    private fun isPhysicalNetwork(network: Network): Boolean {
+        val caps = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull() ?: return true
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun findPhysicalActiveNetwork(): Network? {
+        val active = runCatching { connectivity.activeNetwork }.getOrNull()
+        if (active != null && isPhysicalNetwork(active)) {
+            return active
+        }
+        return runCatching {
+            connectivity.allNetworks.firstOrNull { net ->
+                val caps = connectivity.getNetworkCapabilities(net) ?: return@firstOrNull false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+        }.getOrNull()
+    }
+
     private object Callback : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = runBlocking {
-            networkActor.send(NetworkMessage.Put(network))
+            if (isPhysicalNetwork(network)) {
+                networkActor.send(NetworkMessage.Put(network))
+            }
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            ) {
+                return
+            }
             runBlocking { networkActor.send(NetworkMessage.Update(network)) }
         }
 
@@ -137,24 +166,32 @@ object DefaultNetworkListener {
     }
 
     private fun register() {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                @TargetApi(31)
-                connectivity.registerBestMatchingNetworkCallback(request, Callback, callbackHandler)
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
-                connectivity.requestNetwork(request, Callback, callbackHandler)
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
-                connectivity.registerDefaultNetworkCallback(Callback, callbackHandler)
-            }
-            else -> {
-                try {
-                    fallback = false
-                    connectivity.registerDefaultNetworkCallback(Callback)
-                } catch (_: RuntimeException) {
-                    fallback = true
+        fallback = false
+        try {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    @TargetApi(31)
+                    connectivity.registerBestMatchingNetworkCallback(request, Callback, callbackHandler)
                 }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                    connectivity.requestNetwork(request, Callback, callbackHandler)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    connectivity.registerDefaultNetworkCallback(Callback, callbackHandler)
+                }
+                else -> {
+                    connectivity.registerDefaultNetworkCallback(Callback)
+                }
+            }
+        } catch (_: Throwable) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    connectivity.registerDefaultNetworkCallback(Callback, callbackHandler)
+                } else {
+                    connectivity.registerDefaultNetworkCallback(Callback)
+                }
+            } catch (_: Throwable) {
+                fallback = true
             }
         }
     }

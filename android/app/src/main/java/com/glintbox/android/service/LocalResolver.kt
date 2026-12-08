@@ -43,18 +43,25 @@ class LocalResolver(context: Context) : LocalDNSTransport {
         runBlocking {
             suspendCancellableCoroutine<Unit> { cont ->
                 val signal = CancellationSignal()
-                ctx.onCancel { signal.cancel() }
+                ctx.onCancel {
+                    signal.cancel()
+                    if (cont.isActive) cont.resume(Unit)
+                }
                 cont.invokeOnCancellation { signal.cancel() }
 
                 DnsResolver.getInstance().rawQuery(
                     physicalNet,
                     message,
-                    DnsResolver.FLAG_EMPTY,
+                    DnsResolver.FLAG_NO_RETRY,
                     Dispatchers.IO.asExecutor(),
                     signal,
                     object : DnsResolver.Callback<ByteArray> {
                         override fun onAnswer(answer: ByteArray, rcode: Int) {
-                            ctx.rawSuccess(answer)
+                            if (rcode == 0) {
+                                ctx.rawSuccess(answer)
+                            } else {
+                                ctx.errorCode(rcode)
+                            }
                             if (cont.isActive) cont.resume(Unit)
                         }
 
@@ -84,25 +91,32 @@ class LocalResolver(context: Context) : LocalDNSTransport {
                 ctx.errnoCode(OsConstants.ENETUNREACH)
                 return
             }
-            val qType = when (network) {
-                "ip4" -> DnsResolver.TYPE_A
-                "ip6" -> DnsResolver.TYPE_AAAA
+            val qType = when {
+                network?.endsWith("4") == true -> DnsResolver.TYPE_A
+                network?.endsWith("6") == true -> DnsResolver.TYPE_AAAA
                 else -> null
             }
 
             runBlocking {
                 suspendCancellableCoroutine<Unit> { cont ->
                     val signal = CancellationSignal()
-                    ctx.onCancel { signal.cancel() }
+                    ctx.onCancel {
+                        signal.cancel()
+                        if (cont.isActive) cont.resume(Unit)
+                    }
                     cont.invokeOnCancellation { signal.cancel() }
 
                     val cb = object : DnsResolver.Callback<List<InetAddress>> {
                         override fun onAnswer(answer: List<InetAddress>, rcode: Int) {
-                            val lines = answer.mapNotNull { it.hostAddress }.filter { it.isNotBlank() }
-                            if (lines.isEmpty()) {
-                                ctx.errorCode(if (rcode > 0) rcode else 3)
+                            if (rcode == 0) {
+                                val lines = answer.mapNotNull { it.hostAddress }.filter { it.isNotBlank() }
+                                if (lines.isEmpty()) {
+                                    ctx.errorCode(3)
+                                } else {
+                                    ctx.success(lines.joinToString("\n"))
+                                }
                             } else {
-                                ctx.success(lines.joinToString("\n"))
+                                ctx.errorCode(rcode)
                             }
                             if (cont.isActive) cont.resume(Unit)
                         }
@@ -119,7 +133,7 @@ class LocalResolver(context: Context) : LocalDNSTransport {
                             physicalNet,
                             host,
                             qType,
-                            DnsResolver.FLAG_EMPTY,
+                            DnsResolver.FLAG_NO_RETRY,
                             Dispatchers.IO.asExecutor(),
                             signal,
                             cb
@@ -128,7 +142,7 @@ class LocalResolver(context: Context) : LocalDNSTransport {
                         DnsResolver.getInstance().query(
                             physicalNet,
                             host,
-                            DnsResolver.FLAG_EMPTY,
+                            DnsResolver.FLAG_NO_RETRY,
                             Dispatchers.IO.asExecutor(),
                             signal,
                             cb

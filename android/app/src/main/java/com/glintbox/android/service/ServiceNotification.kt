@@ -40,11 +40,7 @@ class ServiceNotification(private val service: Service) {
     fun startForegroundCompat(title: String, body: String) {
         ensureChannel()
         val notif = buildNotification(title, body)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            service.startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-        } else {
-            service.startForeground(NOTIFICATION_ID, notif)
-        }
+        service.startForeground(NOTIFICATION_ID, notif)
     }
 
     fun update(status: VpnStatus, nodeName: String, upBps: Long, downBps: Long, showSpeed: Boolean, force: Boolean = false) {
@@ -62,7 +58,9 @@ class ServiceNotification(private val service: Service) {
         } else {
             status.label
         }
-        notificationManager.notify(NOTIFICATION_ID, buildNotification(title, body))
+        runCatching {
+            notificationManager.notify(NOTIFICATION_ID, buildNotification(title, body))
+        }
     }
 
     fun cancel() {

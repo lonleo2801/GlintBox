@@ -133,6 +133,10 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
         _bannerMessage.value = null
     }
 
+    fun showBanner(message: String) {
+        _bannerMessage.value = message
+    }
+
     private fun updateState(reloadVpnIfConnected: Boolean = false, transform: (AppState) -> AppState) {
         val next = transform(_appState.value)
         _appState.value = next
@@ -494,9 +498,14 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveDnsOverride(dns: DnsOverrideConfig) {
-        updateState(reloadVpnIfConnected = true) { it.copy(dnsOverride = dns) }
-        _bannerMessage.value = "DNS 设置已保存"
+    fun saveDnsOverride(dns: DnsOverrideConfig, tunStack: String = _appState.value.androidSettings.tunStack) {
+        updateState(reloadVpnIfConnected = true) { st ->
+            st.copy(
+                dnsOverride = dns,
+                androidSettings = st.androidSettings.copy(tunStack = tunStack.ifBlank { "gvisor" })
+            )
+        }
+        _bannerMessage.value = "DNS 与 TUN 设置已保存"
     }
 
     fun savePerAppProxy(mode: PerAppProxyMode, packages: List<String>, includeSystem: Boolean) {

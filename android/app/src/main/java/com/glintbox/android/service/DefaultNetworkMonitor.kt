@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Looper
+import android.system.Os
 import io.nekohasekai.libbox.InterfaceUpdateListener
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Tracks the active physical default network (Wi-Fi / Cellular / Ethernet) and bridges
@@ -26,6 +30,18 @@ object DefaultNetworkMonitor {
 
     @Volatile
     private var lastInterfaceName: String? = null
+
+    private val syntheticIndices = ConcurrentHashMap<String, Int>()
+    private val nextSyntheticIndex = AtomicInteger(10000)
+
+    fun resolveInterfaceIndex(interfaceName: String): Int {
+        if (interfaceName.isBlank()) return -1
+        val osIdx = runCatching { Os.if_nametoindex(interfaceName) }.getOrDefault(0)
+        if (osIdx > 0) return osIdx
+        val javaIdx = runCatching { java.net.NetworkInterface.getByName(interfaceName)?.index ?: 0 }.getOrDefault(0)
+        if (javaIdx > 0) return javaIdx
+        return syntheticIndices.computeIfAbsent(interfaceName) { nextSyntheticIndex.getAndIncrement() }
+    }
 
     suspend fun start(context: Context, onPhysicalNetworkChanged: (String?) -> Unit) {
         val ctx = context.applicationContext
@@ -57,15 +73,23 @@ object DefaultNetworkMonitor {
         appContext = ctx
         listener = newListener
         if (newListener != null) {
-            checkDefaultInterfaceUpdate(ctx, defaultNetwork)
+            checkDefaultInterfaceUpdate(ctx, defaultNetwork ?: requirePhysicalNetwork(ctx))
         }
     }
 
     fun requirePhysicalNetwork(context: Context): Network? {
         val cached = defaultNetwork
-        if (cached != null) return cached
+        if (cached != null && isUsablePhysicalNetwork(context, cached)) return cached
         val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
         return findBestPhysicalNetwork(connectivity)?.also { defaultNetwork = it }
+    }
+
+    private fun isUsablePhysicalNetwork(context: Context, network: Network): Boolean {
+        val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull() ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     private fun checkDefaultInterfaceUpdate(context: Context, network: Network?) {
@@ -76,18 +100,33 @@ object DefaultNetworkMonitor {
         }
 
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val linkProps = runCatching { connectivity.getLinkProperties(network) }.getOrNull()
-        val caps = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull()
-        val interfaceName = linkProps?.interfaceName
+        val canSleep = Looper.myLooper() != Looper.getMainLooper()
+        var linkProps: android.net.LinkProperties? = null
+        var interfaceName: String? = null
+
+        val attempts = if (canSleep) 8 else 1
+        for (i in 0 until attempts) {
+            linkProps = runCatching { connectivity?.getLinkProperties(network) }.getOrNull()
+            interfaceName = linkProps?.interfaceName?.takeIf { it.isNotBlank() }
+            if (interfaceName != null) break
+            if (canSleep && i < attempts - 1) {
+                runCatching { Thread.sleep(100) }
+            }
+        }
+
         if (interfaceName.isNullOrBlank()) {
             currentListener?.updateDefaultInterface("", -1, false, false)
             return
         }
 
-        val interfaceIndex = runCatching {
-            java.net.NetworkInterface.getByName(interfaceName)?.index ?: -1
-        }.getOrDefault(-1)
+        val caps = runCatching { connectivity?.getNetworkCapabilities(network) }.getOrNull()
+        if (caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
+        ) {
+            return
+        }
 
+        val interfaceIndex = resolveInterfaceIndex(interfaceName)
         val isExpensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
         val isConstrained = false
 
@@ -103,12 +142,13 @@ object DefaultNetworkMonitor {
     @Suppress("DEPRECATION")
     private fun findBestPhysicalNetwork(connectivity: ConnectivityManager?): Network? {
         if (connectivity == null) return null
-        val active = connectivity.activeNetwork
+        val active = runCatching { connectivity.activeNetwork }.getOrNull()
         if (active != null) {
             val activeCaps = runCatching { connectivity.getNetworkCapabilities(active) }.getOrNull()
             if (activeCaps != null &&
                 activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
             ) {
                 return active
             }
@@ -117,7 +157,8 @@ object DefaultNetworkMonitor {
             connectivity.allNetworks.firstOrNull { net ->
                 val caps = connectivity.getNetworkCapabilities(net) ?: return@firstOrNull false
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
             }
         }.getOrNull()
     }

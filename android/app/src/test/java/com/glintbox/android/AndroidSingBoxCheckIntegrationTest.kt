@@ -161,12 +161,17 @@ class AndroidSingBoxCheckIntegrationTest {
             ruleSetsDirectory = ruleSetsDir.absolutePath,
             cacheDbPath = cacheDb,
             logLevel = "info",
-            includeInterfaceNameInTun = false
+            includeInterfaceNameInTun = false,
+            tunStack = "gvisor",
+            useLocalDnsBootstrap = true
         )
 
-        // 1. Rule mode + RealIP + TUN
+        // 1. Rule mode + RealIP + TUN (gvisor + local DNS bootstrap)
         val ruleRealIp = buildRichAndroidState()
-        assertSingBoxCheckPasses(exe, SingBoxConfigGenerator.generate(ruleRealIp, baseOpts), "Rule+RealIP+TUN")
+        val ruleRealIpJson = SingBoxConfigGenerator.generate(ruleRealIp, baseOpts)
+        assertTrue(ruleRealIpJson.contains("\"stack\": \"gvisor\""))
+        assertTrue(ruleRealIpJson.contains("\"type\": \"local\""))
+        assertSingBoxCheckPasses(exe, ruleRealIpJson, "Rule+RealIP+TUN(gvisor)")
 
         // 2. Rule mode + FakeIP + TUN
         val ruleFakeIp = ruleRealIp.copy(dnsOverride = ruleRealIp.dnsOverride.copy(enableFakeIpInTun = true))
