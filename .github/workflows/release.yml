@@ -224,10 +224,31 @@ jobs:
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/glintbox-release.jks"
-            echo "path=$RUNNER_TEMP/glintbox-release.jks" >> "$GITHUB_OUTPUT"
+            KEYSTORE_OUT="$RUNNER_TEMP/glintbox-release.jks"
+            python3 - "$KEYSTORE_OUT" <<'PY'
+          import base64, os, re, sys
+
+          raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
+          cleaned = re.sub(r"[^A-Za-z0-9+/=_-]", "", raw).replace("-", "+").replace("_", "/")
+          rem = len(cleaned) % 4
+          if rem in (2, 3):
+              cleaned += "=" * (4 - rem)
+          print(f"Keystore base64 raw_len={len(raw)}, cleaned_len={len(cleaned)}, mod4={len(cleaned) % 4}")
+          if not cleaned or len(cleaned) % 4 == 1:
+              sys.exit(f"Invalid ANDROID_KEYSTORE_BASE64 length: raw={len(raw)}, cleaned={len(cleaned)}")
+          data = base64.b64decode(cleaned, validate=True)
+          out_path = sys.argv[1]
+          with open(out_path, "wb") as f:
+              f.write(data)
+          print(f"Decoded keystore bytes={len(data)}, magic={data[:4].hex()}")
+          PY
+            keytool -list -keystore "$KEYSTORE_OUT" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+            echo "Keystore verified via keytool."
+            echo "path=$KEYSTORE_OUT" >> "$GITHUB_OUTPUT"
           else
             echo "path=" >> "$GITHUB_OUTPUT"
           fi
