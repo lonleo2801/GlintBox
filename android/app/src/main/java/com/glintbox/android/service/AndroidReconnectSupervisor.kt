@@ -107,10 +107,11 @@ class AndroidReconnectSupervisor(
             // Debounce rapid connectivity callbacks during Wi-Fi <-> Cellular handoff
             delay(600L)
             onResetNetwork()
+            val ifaceLabel = newInterfaceName ?: "未知接口"
             onLog(
                 GlintLogLevel.INFO,
                 "Reconnect",
-                "检测到物理网络切换 (${newInterfaceName ?: "未知接口"})，已重置底层套接字"
+                "触发重连检测（物理网络切换: $ifaceLabel），已重置底层套接字并校验连通性"
             )
             val state = getState()
             if (!state.reconnect.autoReconnectEnabled || state.nodes.isEmpty()) return@launch
@@ -119,9 +120,9 @@ class AndroidReconnectSupervisor(
             if (delayMs > 0) {
                 consecutiveFailures = 0
                 backoffIndex = 0
-                onLog(GlintLogLevel.INFO, "Reconnect", "网络切换后连通性恢复 (${delayMs}ms)")
+                onLog(GlintLogLevel.INFO, "Reconnect", "物理网络切换后连通性校验通过 (${delayMs}ms)，无需重载核心")
             } else {
-                handleProbeFailure()
+                handleProbeFailure("物理网络切换 ($ifaceLabel)")
             }
         }
     }
@@ -152,7 +153,7 @@ class AndroidReconnectSupervisor(
             consecutiveFailures = 0
             backoffIndex = 0
         } else {
-            handleProbeFailure()
+            handleProbeFailure("定时健康巡检超时")
         }
     }
 
@@ -175,7 +176,7 @@ class AndroidReconnectSupervisor(
         }
     }
 
-    private suspend fun handleProbeFailure() = recoveryMutex.withLock {
+    private suspend fun handleProbeFailure(triggerReason: String) = recoveryMutex.withLock {
         val state = getState()
         val status = getStatus()
         if (!state.reconnect.autoReconnectEnabled ||
@@ -187,7 +188,11 @@ class AndroidReconnectSupervisor(
         }
 
         consecutiveFailures++
-        onLog(GlintLogLevel.WARN, "Reconnect", "隧道探测失败 (第 $consecutiveFailures 次)")
+        onLog(
+            GlintLogLevel.WARN,
+            "Reconnect",
+            "触发重连检测（触发原因: $triggerReason，连续失败第 $consecutiveFailures 次），重置套接字后重测..."
+        )
 
         val probeUrl = state.reconnect.probeUrl.ifBlank { state.latencyTestUrl }
         onResetNetwork()
@@ -198,7 +203,7 @@ class AndroidReconnectSupervisor(
         if (clashApi.testDelay("proxy", probeUrl, 5000) > 0) {
             consecutiveFailures = 0
             backoffIndex = 0
-            onLog(GlintLogLevel.INFO, "Reconnect", "重置套接字后连通性已恢复")
+            onLog(GlintLogLevel.INFO, "Reconnect", "重置套接字后连通性已恢复（原触发原因: $triggerReason）")
             return@withLock
         }
 
@@ -229,7 +234,7 @@ class AndroidReconnectSupervisor(
                         onLog(
                             GlintLogLevel.WARN,
                             "Reconnect",
-                            "主节点不可用，已临时切换至 ${candidate.name} (${probe}ms)"
+                            "触发备选节点切换（触发原因: $triggerReason，连续失败 $consecutiveFailures 次）：主节点不可用，已临时切换至 ${candidate.name} (${probe}ms)"
                         )
                         return@withLock
                     }
@@ -239,11 +244,18 @@ class AndroidReconnectSupervisor(
 
         if (consecutiveFailures >= 2) {
             onStatusChanged(VpnStatus.RECONNECTING, "正在重连核心...", getCurrentActiveNodeId())
-            onLog(GlintLogLevel.WARN, "Reconnect", "连续失败 $consecutiveFailures 次，触发核心重载")
+            onLog(
+                GlintLogLevel.ERROR,
+                "Reconnect",
+                "触发自动重连核心（触发原因: $triggerReason，连续失败 $consecutiveFailures 次）"
+            )
             val ok = onReloadCore()
             if (ok) {
                 consecutiveFailures = 0
                 backoffIndex = 0
+                onLog(GlintLogLevel.INFO, "Reconnect", "自动重连核心成功（触发原因: $triggerReason）")
+            } else {
+                onLog(GlintLogLevel.ERROR, "Reconnect", "自动重连核心未成功（触发原因: $triggerReason），等待下次重试")
             }
         }
     }

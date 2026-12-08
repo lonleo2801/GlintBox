@@ -56,6 +56,9 @@ object VpnBridge {
     private val _logs = MutableStateFlow<List<LogEntryItem>>(emptyList())
     val logs: StateFlow<List<LogEntryItem>> = _logs.asStateFlow()
 
+    private val _reconnectLogs = MutableStateFlow<List<LogEntryItem>>(emptyList())
+    val reconnectLogs: StateFlow<List<LogEntryItem>> = _reconnectLogs.asStateFlow()
+
     @Volatile
     private var service: IGlintService? = null
 
@@ -137,9 +140,16 @@ object VpnBridge {
         _speedHistory.value = (_speedHistory.value + sample).takeLast(60)
     }
 
+    internal fun isReconnectLog(entry: LogEntryItem): Boolean =
+        entry.source.equals("Reconnect", ignoreCase = true) ||
+            entry.source.equals("AutoReconnect", ignoreCase = true)
+
     internal fun publishLog(entry: LogEntryItem) {
         synchronized(logsWriteLock) {
             _logs.value = (_logs.value + entry).takeLast(500)
+            if (isReconnectLog(entry)) {
+                _reconnectLogs.value = (_reconnectLogs.value + entry).takeLast(5000)
+            }
         }
     }
 
@@ -235,6 +245,10 @@ object VpnBridge {
                 synchronized(logsWriteLock) {
                     if (_logs.value.isEmpty()) {
                         _logs.value = parsed.takeLast(500)
+                    }
+                    val reconnectParsed = parsed.filter(::isReconnectLog)
+                    if (reconnectParsed.isNotEmpty() && _reconnectLogs.value.isEmpty()) {
+                        _reconnectLogs.value = reconnectParsed.takeLast(5000)
                     }
                 }
             }

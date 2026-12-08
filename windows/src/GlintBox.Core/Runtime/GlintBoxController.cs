@@ -13,6 +13,7 @@ public sealed class GlintBoxController : IDisposable
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _killSwitchGate = new(1, 1);
     private readonly List<LogEntryItem> _logs = new();
+    private readonly List<LogEntryItem> _reconnectLogs = new();
     private readonly List<TrafficSample> _trafficHistory = new();
     private List<ActiveConnectionItem> _activeConnections = new();
     private volatile bool _isConnected;
@@ -51,6 +52,7 @@ public sealed class GlintBoxController : IDisposable
     public event Action<TrafficSample>? TrafficReceived;
     public event Action<IReadOnlyList<ActiveConnectionItem>, long, long>? ConnectionsUpdated;
     public event Action<LogEntryItem>? LogAdded;
+    public event Action<LogEntryItem>? ReconnectLogAdded;
     public event Action<ReconnectStatus, string>? ReconnectStatusChanged;
     public event Action<string>? AutoTestStatusChanged;
     public event Action<AppReleaseInfo?>? AppUpdateAvailableChanged;
@@ -162,6 +164,14 @@ public sealed class GlintBoxController : IDisposable
     {
         lock (_logLock) return _logs.ToList();
     }
+
+    public IReadOnlyList<LogEntryItem> GetReconnectLogsSnapshot()
+    {
+        lock (_logLock) return _reconnectLogs.ToList();
+    }
+
+    public static bool IsReconnectLog(LogEntryItem item) =>
+        string.Equals(item.Source, "AutoReconnect", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<TrafficSample> GetTrafficHistorySnapshot()
     {
@@ -964,6 +974,7 @@ public sealed class GlintBoxController : IDisposable
 
     public void AddLog(LogEntryItem item)
     {
+        var isReconnect = IsReconnectLog(item);
         lock (_logLock)
         {
             _logs.Add(item);
@@ -971,8 +982,21 @@ public sealed class GlintBoxController : IDisposable
             {
                 _logs.RemoveRange(0, 400);
             }
+
+            if (isReconnect)
+            {
+                _reconnectLogs.Add(item);
+                if (_reconnectLogs.Count > 10000)
+                {
+                    _reconnectLogs.RemoveAt(0);
+                }
+            }
         }
         LogAdded?.Invoke(item);
+        if (isReconnect)
+        {
+            ReconnectLogAdded?.Invoke(item);
+        }
     }
 
     public async Task ShutdownAsync(bool skipHostCleanup = false)

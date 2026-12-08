@@ -52,29 +52,41 @@ import java.util.Locale
 @Composable
 fun LogsScreen(
     logs: List<LogEntryItem>,
+    reconnectLogs: List<LogEntryItem>,
     onExportRedacted: () -> String,
+    onExportRedactedReconnect: () -> String,
     onClearLogs: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var showReconnectOnly by remember { mutableStateOf(false) }
     var levelFilter by remember { mutableStateOf<GlintLogLevel?>(null) }
     var search by remember { mutableStateOf("") }
     val glintColors = LocalGlintColors.current
 
-    val filtered = remember(logs, levelFilter, search) {
-        logs.asReversed().filter { entry ->
-            (levelFilter == null || entry.level == levelFilter) &&
-                (search.isBlank() || entry.message.contains(search, ignoreCase = true) || entry.source.contains(search, ignoreCase = true))
+    val filtered = remember(logs, reconnectLogs, showReconnectOnly, levelFilter, search) {
+        val baseList = if (showReconnectOnly) reconnectLogs.asReversed() else logs.asReversed()
+        baseList.filter { entry ->
+            val levelOk = showReconnectOnly || levelFilter == null || entry.level == levelFilter
+            levelOk && (search.isBlank() ||
+                entry.message.contains(search, ignoreCase = true) ||
+                entry.source.contains(search, ignoreCase = true))
         }
     }
 
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val exportFn: () -> String = { if (showReconnectOnly) onExportRedactedReconnect() else onExportRedacted() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("运行日志 (${filtered.size})") },
+                title = {
+                    Text(
+                        if (showReconnectOnly) "重连日志 (${filtered.size})"
+                        else "运行日志 (${filtered.size})"
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -82,12 +94,12 @@ fun LogsScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        clipboard.setText(AnnotatedString(onExportRedacted()))
+                        clipboard.setText(AnnotatedString(exportFn()))
                     }) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "复制脱敏日志")
                     }
                     IconButton(onClick = {
-                        val bundle = onExportRedacted()
+                        val bundle = exportFn()
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, bundle)
@@ -126,19 +138,45 @@ fun LogsScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = levelFilter == null, onClick = { levelFilter = null }, label = { Text("全部") })
+                FilterChip(
+                    selected = showReconnectOnly,
+                    onClick = { showReconnectOnly = !showReconnectOnly },
+                    label = { Text("重连日志 (${reconnectLogs.size})") }
+                )
+                FilterChip(
+                    selected = !showReconnectOnly && levelFilter == null,
+                    onClick = {
+                        showReconnectOnly = false
+                        levelFilter = null
+                    },
+                    label = { Text("全部") }
+                )
                 GlintLogLevel.entries.forEach { lvl ->
                     FilterChip(
-                        selected = levelFilter == lvl,
-                        onClick = { levelFilter = lvl },
+                        selected = !showReconnectOnly && levelFilter == lvl,
+                        onClick = {
+                            showReconnectOnly = false
+                            levelFilter = lvl
+                        },
                         label = { Text(lvl.label) }
                     )
                 }
             }
 
+            if (showReconnectOnly) {
+                Text(
+                    "仅展示本次运行以来的全部自动重连与触发原因记录（不随常规日志滚动或清空丢失）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (filtered.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无日志", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (showReconnectOnly) "运行以来尚未触发过自动重连" else "暂无日志",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 LazyColumn(

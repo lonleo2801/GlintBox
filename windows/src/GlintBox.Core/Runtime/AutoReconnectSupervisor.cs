@@ -109,6 +109,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
         if (!e.IsAvailable)
         {
             SetStatus(ReconnectStatus.Reconnecting, "本机网络断开，等待恢复...");
+            Log(GlintLogLevel.Warn, "触发重连检测：本机网络已断开，等待网络恢复后自动重连原节点...");
             return;
         }
 
@@ -117,7 +118,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
 
         _lastNetworkRestartAt = DateTimeOffset.UtcNow;
         _lastPhysicalFingerprint = NetworkInterfaceGuard.CapturePhysicalNetworkFingerprint();
-        Log(GlintLogLevel.Info, "检测到网络恢复，校验隧道连通性...");
+        Log(GlintLogLevel.Info, "触发重连检测：系统通知网络已恢复，正在校验原节点隧道连通性...");
         _ = Task.Run(() => HandleNetworkChangeProbeAsync("网络可用性变化"));
     }
 
@@ -141,7 +142,8 @@ public sealed class AutoReconnectSupervisor : IDisposable
 
         _lastPhysicalFingerprint = currentFp;
         _lastNetworkRestartAt = DateTimeOffset.UtcNow;
-        Log(GlintLogLevel.Info, "检测到物理网络接口或 IP 地址变化，校验隧道连通性...");
+        var summary = NetworkInterfaceGuard.DescribeActivePhysicalAdapters();
+        Log(GlintLogLevel.Info, $"触发重连检测：物理网络接口或 IP 发生变化（当前活跃网卡: {summary}），正在校验隧道连通性...");
         _ = Task.Run(() => HandleNetworkChangeProbeAsync("物理网络切换"));
     }
 
@@ -151,7 +153,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
         if (e.Mode == PowerModes.Resume)
         {
             NotifyExpectedNetworkTransition(8);
-            Log(GlintLogLevel.Info, "检测到系统从休眠/睡眠唤醒，校验并在必要时恢复原节点连接...");
+            Log(GlintLogLevel.Info, "触发重连检测：系统从休眠/睡眠唤醒，正在校验并在必要时恢复原节点连接...");
             _ = Task.Run(() => HandleNetworkChangeProbeAsync("休眠唤醒恢复"));
         }
     }
@@ -164,6 +166,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
             if (!_isArmed || Volatile.Read(ref _reconnectingFlag) != 0) return;
             if (DateTimeOffset.UtcNow < _suppressNetworkEventsUntilUtc) return;
 
+            var origName = GetOriginalNodeName();
             if (_processManager.IsRunning)
             {
                 var state = _getState();
@@ -176,10 +179,15 @@ public sealed class AutoReconnectSupervisor : IDisposable
                     if (delay > 0)
                     {
                         _consecutiveFailures = 0;
-                        Log(GlintLogLevel.Info, $"网络变动后原节点 [{activeNode.Name}] 仍连通 ({delay}ms)，无需重建内核。");
+                        Log(GlintLogLevel.Info, $"校验通过（触发原因: {reason}）：原节点 [{activeNode.Name}] 仍连通 ({delay}ms)，无需重建内核。");
                         return;
                     }
+                    Log(GlintLogLevel.Warn, $"触发自动重连（触发原因: {reason}）：原节点 [{activeNode.Name}] 连通性校验超时，开始重建连接...");
                 }
+            }
+            else
+            {
+                Log(GlintLogLevel.Warn, $"触发自动重连（触发原因: {reason}）：内核进程未运行，开始重启原节点 [{origName}]...");
             }
 
             await TriggerReconnectWithBackoffAsync(reason).ConfigureAwait(false);
@@ -209,6 +217,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
             var state = _getState();
             if (!_processManager.IsRunning)
             {
+                Log(GlintLogLevel.Warn, $"触发自动重连（触发原因: 内核进程未运行）：原节点 [{GetOriginalNodeName()}]");
                 await TriggerReconnectWithBackoffAsync("内核未运行").ConfigureAwait(false);
                 continue;
             }
@@ -256,7 +265,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
             }
 
             _consecutiveFailures++;
-            Log(GlintLogLevel.Warn, $"原节点 [{activeNode.Name}] 连通性探针超时 ({_consecutiveFailures} 次)");
+            Log(GlintLogLevel.Warn, $"原节点 [{activeNode.Name}] 健康检查超时（连续第 {_consecutiveFailures} 次），持续超时将触发自动重连");
 
             var failoverThreshold = Math.Max(3, cfg.FailoverThreshold);
             if (cfg.EnableTemporaryFailover && _consecutiveFailures >= failoverThreshold)
@@ -265,7 +274,7 @@ public sealed class AutoReconnectSupervisor : IDisposable
             }
             else if (_consecutiveFailures >= 3 && (!cfg.EnableTemporaryFailover || _consecutiveFailures < failoverThreshold))
             {
-                await TriggerReconnectWithBackoffAsync("健康探针连续超时").ConfigureAwait(false);
+                await TriggerReconnectWithBackoffAsync($"健康探针连续超时 ({_consecutiveFailures} 次)").ConfigureAwait(false);
             }
         }
     }

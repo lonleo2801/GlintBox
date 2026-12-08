@@ -20,31 +20,41 @@
             </Border>
             <TextBlock Text="运行与错误日志" Style="{StaticResource PageHeaderTitleStyle}" VerticalAlignment="Center" />
             <controls:HelpTip TipTitle="运行与脱敏日志"
-                              TipText="实时聚合 sing-box 内核、WFP 断网保护与自动重连原节点日志（重连事件以 Error 级别高亮显示）；复制与导出前会自动脱敏 UUID、密钥与服务器地址。" />
+                              TipText="实时聚合 sing-box 内核、WFP 断网保护与自动重连原节点日志；勾选「重连日志」可独立查看运行以来的全部重连及触发原因记录（不会随常规日志滚动或清空消失）。复制与导出前会自动脱敏 UUID、密钥与服务器地址。" />
         </StackPanel>
 
-        <Grid Grid.Row="1" Margin="0,0,0,10">
+        <Grid x:Name="ToolbarGrid" Grid.Row="1" Margin="0,0,0,10" SizeChanged="OnToolbarSizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <CheckBox Content="Debug" IsChecked="{Binding ShowDebug}" Margin="0,0,12,0" />
-                <CheckBox Content="Info" IsChecked="{Binding ShowInfo}" Margin="0,0,12,0" />
-                <CheckBox Content="Warn" IsChecked="{Binding ShowWarn}" Margin="0,0,12,0" />
-                <CheckBox Content="Error" IsChecked="{Binding ShowError}" Margin="0,0,16,0" />
-                <CheckBox Content="自动滚动" IsChecked="{Binding AutoScroll}" />
-            </StackPanel>
+            <WrapPanel x:Name="FilterPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox Content="Debug" IsChecked="{Binding ShowDebug}" IsEnabled="{Binding IsNormalLogMode}" Margin="0,0,10,4" />
+                <CheckBox Content="Info" IsChecked="{Binding ShowInfo}" IsEnabled="{Binding IsNormalLogMode}" Margin="0,0,10,4" />
+                <CheckBox Content="Warn" IsChecked="{Binding ShowWarn}" IsEnabled="{Binding IsNormalLogMode}" Margin="0,0,10,4" />
+                <CheckBox Content="Error" IsChecked="{Binding ShowError}" IsEnabled="{Binding IsNormalLogMode}" Margin="0,0,12,4" />
+                <CheckBox Content="重连日志" IsChecked="{Binding ShowReconnectOnly}" Margin="0,0,12,4"
+                          ToolTip="仅查看软件运行以来的全部重连及触发原因记录（不会随常规日志滚动或清空消失）" />
+                <CheckBox Content="自动滚动" IsChecked="{Binding AutoScroll}" Margin="0,0,0,4" />
+            </WrapPanel>
 
-            <ui:TextBox Grid.Column="1" Margin="12,0" PlaceholderText="搜索日志关键词或来源..." Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
+            <ui:TextBox x:Name="SearchBox" Grid.Column="1" MinWidth="180" Margin="12,0"
+                        VerticalAlignment="Center"
+                        PlaceholderText="搜索日志关键词或来源..."
+                        Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal">
+            <WrapPanel x:Name="ActionsPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="清空" Padding="11,7" Margin="0,0,6,0" Command="{Binding ClearLogsCommand}" />
                 <ui:Button Style="{StaticResource GlintSecondaryButtonStyle}" Content="复制脱敏日志" Padding="12,7" Margin="0,0,6,0" Command="{Binding CopyRedactedLogsCommand}" />
                 <ui:Button Style="{StaticResource GlintPrimaryButtonStyle}" Content="导出脱敏日志" Padding="14,7" Command="{Binding ExportRedactedLogsCommand}" />
-            </StackPanel>
+            </WrapPanel>
         </Grid>
 
         <Border Grid.Row="2"

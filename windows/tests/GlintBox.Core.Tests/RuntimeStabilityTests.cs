@@ -1019,4 +1019,45 @@ public class RuntimeStabilityTests
         wfp2.Disable();
         Assert.False(wfp2.IsActive);
     }
+
+    [Fact]
+    public void GlintBoxController_ReconnectLogs_PersistAcrossLogFloodAndClear()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"sb_reconn_log_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var store = new ConfigStore(tempDir);
+            using var controller = new GlintBoxController(store);
+
+            controller.AddLog(new LogEntryItem
+            {
+                Level = GlintLogLevel.Warn,
+                Source = "AutoReconnect",
+                Message = "触发自动重连（触发原因: 物理网络切换）"
+            });
+
+            for (var i = 0; i < 2500; i++)
+            {
+                controller.AddLog(new LogEntryItem
+                {
+                    Level = GlintLogLevel.Info,
+                    Source = "sing-box",
+                    Message = $"regular line #{i}"
+                });
+            }
+
+            Assert.Single(controller.GetReconnectLogsSnapshot());
+            Assert.Contains("物理网络切换", controller.GetReconnectLogsSnapshot()[0].Message);
+
+            controller.ClearLogs();
+            Assert.Empty(controller.GetLogsSnapshot());
+            Assert.Single(controller.GetReconnectLogsSnapshot());
+            Assert.Contains("物理网络切换", controller.GetReconnectLogsSnapshot()[0].Message);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

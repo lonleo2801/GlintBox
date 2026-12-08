@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
             val traffic by viewModel.traffic.collectAsState()
             val speedHistory by viewModel.speedHistory.collectAsState()
             val logs by viewModel.logs.collectAsState()
+            val reconnectLogs by viewModel.reconnectLogs.collectAsState()
             val connections by viewModel.connections.collectAsState()
             val connectionsTotals by viewModel.connectionsTotals.collectAsState()
             val installedApps by viewModel.installedApps.collectAsState()
@@ -125,6 +126,7 @@ class MainActivity : ComponentActivity() {
                     traffic = traffic,
                     speedHistory = speedHistory,
                     logs = logs,
+                    reconnectLogs = reconnectLogs,
                     connections = connections,
                     connectionsTotals = connectionsTotals,
                     installedApps = installedApps,
@@ -156,6 +158,7 @@ private fun GlintMainScreen(
     traffic: com.glintbox.android.model.TrafficSample,
     speedHistory: List<com.glintbox.android.model.TrafficSample>,
     logs: List<com.glintbox.android.model.LogEntryItem>,
+    reconnectLogs: List<com.glintbox.android.model.LogEntryItem>,
     connections: List<com.glintbox.android.model.ActiveConnectionItem>,
     connectionsTotals: Pair<Long, Long>,
     installedApps: List<com.glintbox.android.ui.InstalledAppInfo>,
@@ -310,7 +313,9 @@ private fun GlintMainScreen(
         SubRoute.LOGS -> {
             LogsScreen(
                 logs = logs,
+                reconnectLogs = reconnectLogs,
                 onExportRedacted = { viewModel.exportRedactedLogs() },
+                onExportRedactedReconnect = { viewModel.exportRedactedReconnectLogs() },
                 onClearLogs = { VpnBridge.clearLogs() },
                 onBack = { subRoute = SubRoute.NONE }
             )

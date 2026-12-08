@@ -161,6 +161,32 @@ public static class NetworkInterfaceGuard
         }
     }
 
+    public static string DescribeActivePhysicalAdapters()
+    {
+        try
+        {
+            var items = new List<string>();
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (IsVirtualOrTunAdapter(ni)) continue;
+
+                var ipv4s = ni.GetIPProperties().UnicastAddresses
+                    .Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork)
+                    .Select(u => u.Address.ToString())
+                    .ToList();
+
+                items.Add(ipv4s.Count > 0 ? $"{ni.Name}({string.Join("/", ipv4s)})" : ni.Name);
+            }
+
+            return items.Count > 0 ? string.Join(", ", items) : "无活跃物理网卡";
+        }
+        catch
+        {
+            return "未知物理网卡";
+        }
+    }
+
     public static int CleanupOrphanedSingBoxProcesses(string expectedExePath)
     {
         if (string.IsNullOrWhiteSpace(expectedExePath)) return 0;

@@ -78,6 +78,7 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
     val traffic = VpnBridge.traffic
     val speedHistory = VpnBridge.speedHistory
     val logs = VpnBridge.logs
+    val reconnectLogs = VpnBridge.reconnectLogs
 
     private val _connections = MutableStateFlow<List<ActiveConnectionItem>>(emptyList())
     val connections: StateFlow<List<ActiveConnectionItem>> = _connections.asStateFlow()
@@ -634,6 +635,9 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportRedactedLogs(): String = LogRedactor.formatRedactedLogBundle(logs.value, _appState.value)
+
+    fun exportRedactedReconnectLogs(): String =
+        LogRedactor.formatRedactedLogBundle(reconnectLogs.value, _appState.value)
 
     fun startConnectionsPolling() {
         connectionPollingJob?.cancel()

@@ -3,8 +3,11 @@ package com.glintbox.android
 import com.glintbox.android.core.runtime.AppUpdaterService
 import com.glintbox.android.core.runtime.LogRedactor
 import com.glintbox.android.model.AppState
+import com.glintbox.android.model.GlintLogLevel
+import com.glintbox.android.model.LogEntryItem
 import com.glintbox.android.model.NodeProfile
 import com.glintbox.android.model.SubscriptionProfile
+import com.glintbox.android.service.VpnBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -96,5 +99,34 @@ class AppUpdaterAndRedactorTest {
         """.trimIndent()
         assertEquals("", AppUpdaterService.extractPlatformReleaseNotes(winOnly, "android"))
         assertEquals("Notes", AppUpdaterService.extractPlatformReleaseNotes("Notes", "android"))
+    }
+
+    @Test
+    fun vpnBridgeReconnectLogsSurviveFloodAndClear() {
+        VpnBridge.clearLogs()
+        val marker = "触发重连检测（触发原因: 测试物理网络切换-${System.nanoTime()}）"
+        VpnBridge.publishLog(
+            LogEntryItem(
+                timestamp = System.currentTimeMillis(),
+                level = GlintLogLevel.WARN,
+                source = "Reconnect",
+                message = marker
+            )
+        )
+        for (i in 0 until 600) {
+            VpnBridge.publishLog(
+                LogEntryItem(
+                    timestamp = System.currentTimeMillis(),
+                    level = GlintLogLevel.INFO,
+                    source = "sing-box",
+                    message = "regular log $i"
+                )
+            )
+        }
+        assertTrue(VpnBridge.reconnectLogs.value.any { it.message == marker })
+
+        VpnBridge.clearLogs()
+        assertTrue(VpnBridge.logs.value.isEmpty())
+        assertTrue(VpnBridge.reconnectLogs.value.any { it.message == marker })
     }
 }
