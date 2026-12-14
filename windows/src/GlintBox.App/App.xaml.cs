@@ -3,6 +3,7 @@ using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using GlintBox.App.Dialogs;
 using GlintBox.App.Helpers;
+using GlintBox.App.Services;
 using GlintBox.App.ViewModels;
 using GlintBox.App.Views;
 using GlintBox.App.Windows;
@@ -270,6 +271,7 @@ public partial class App : Application
                 typeof(RoutingPage),
                 typeof(DnsPage),
                 typeof(KillSwitchPage),
+                typeof(RemoteDesktopPage),
                 typeof(ConnectionsPage),
                 typeof(LogsPage),
                 typeof(SettingsPage)
@@ -363,6 +365,7 @@ public partial class App : Application
         {
             _ = _controller.ConnectAsync();
         }
+        _serviceProvider.GetRequiredService<RemoteDesktopViewModel>().InitializeRuntime();
     }
 
     private static void ConfigureServices(IServiceCollection services, string? customAppDataDir = null)
@@ -376,6 +379,7 @@ public partial class App : Application
             services.AddSingleton<GlintBoxController>();
         }
         services.AddSingleton<INavigationViewPageProvider, ServiceProviderPageProvider>();
+        services.AddSingleton<RemoteHostProcessManager>();
 
         // ViewModels
         services.AddSingleton<DashboardViewModel>();
@@ -384,6 +388,17 @@ public partial class App : Application
         services.AddSingleton<RoutingViewModel>();
         services.AddSingleton<DnsViewModel>();
         services.AddSingleton<KillSwitchViewModel>();
+        services.AddSingleton(sp =>
+        {
+            var hostMgr = sp.GetRequiredService<RemoteHostProcessManager>();
+            var remoteDir = string.IsNullOrWhiteSpace(customAppDataDir)
+                ? null
+                : Path.Combine(customAppDataDir, "remote");
+            return new RemoteDesktopViewModel(
+                hostMgr,
+                remoteDir,
+                isSmokeTest: !string.IsNullOrWhiteSpace(customAppDataDir));
+        });
         services.AddSingleton<ConnectionsViewModel>();
         services.AddSingleton<LogsViewModel>();
         services.AddSingleton<SettingsViewModel>();
@@ -395,6 +410,7 @@ public partial class App : Application
         services.AddSingleton<RoutingPage>();
         services.AddSingleton<DnsPage>();
         services.AddSingleton<KillSwitchPage>();
+        services.AddSingleton<RemoteDesktopPage>();
         services.AddSingleton<ConnectionsPage>();
         services.AddSingleton<LogsPage>();
         services.AddSingleton<SettingsPage>();
@@ -461,6 +477,7 @@ public partial class App : Application
             }
             catch { }
         }
+        try { _serviceProvider?.GetService<RemoteHostProcessManager>()?.StopSync(); } catch { }
         try { _serviceProvider?.Dispose(); } catch { }
         if (!string.IsNullOrWhiteSpace(_smokeTempDir) && Directory.Exists(_smokeTempDir))
         {

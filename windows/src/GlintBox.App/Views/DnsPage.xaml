@@ -127,6 +127,11 @@
                                 <controls:HelpTip TipTitle="TUN 严格路由 (strict_route)"
                                                   TipText="防止 Windows 多网卡并行解析 (SMHNR) 绕过 TUN 向物理网卡发 UDP 53 查询，强烈建议开启；仅当访问局部特定内网服务异常时可尝试关闭。" />
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="16,2,0,2" VerticalAlignment="Center">
+                                <CheckBox Content="禁用代理 QUIC (UDP 443)" IsChecked="{Binding BlockProxyQuic}" VerticalAlignment="Center" />
+                                <controls:HelpTip TipTitle="禁用代理 QUIC / HTTP3"
+                                                  TipText="默认开启，使用 ICMP 立即拒绝 UDP 443 让浏览器毫秒级回落到稳定的 TCP/HTTP2，避免 Hysteria2/UDP 代理上出现 QUIC-in-QUIC 丢包卡顿。" />
+                            </StackPanel>
                         </WrapPanel>
                     </Grid>
 

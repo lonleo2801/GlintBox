@@ -238,14 +238,23 @@ class GlintVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         override fun switchMode(modeName: String?): Boolean {
             val mode = runCatching { RoutingMode.valueOf(modeName.orEmpty()) }.getOrNull() ?: return false
             return runBlocking {
-                val ok = clashApi.setMode(mode)
-                if (ok) {
-                    val latest = configStore.loadState().copy(routingMode = mode)
-                    currentState = latest
-                    configStore.saveState(latest)
-                    appendLog(GlintLogLevel.INFO, "Route", "已实时切换分流模式: ${mode.displayName}")
+                val latest = configStore.loadState()
+                if (latest.routingMode == mode) {
+                    return@runBlocking true
                 }
-                ok
+                val updated = latest.copy(routingMode = mode)
+                currentState = updated
+                configStore.saveState(updated)
+                appendLog(GlintLogLevel.INFO, "Route", "已切换分流模式: ${mode.displayName}")
+
+                val isActive = vpnStatus == VpnStatus.CONNECTED ||
+                    vpnStatus == VpnStatus.TEMPORARY_FAILOVER ||
+                    vpnStatus == VpnStatus.RECONNECTING
+                if (isActive) {
+                    startOrReloadInternal(isReload = true)
+                } else {
+                    true
+                }
             }
         }
 

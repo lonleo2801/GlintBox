@@ -52,6 +52,7 @@ fun DnsSettingsScreen(
     var enableFakeIp by remember(config) { mutableStateOf(config.enableFakeIpInTun) }
     var strictRoute by remember(config) { mutableStateOf(config.tunStrictRoute) }
     var enableSniff by remember(config) { mutableStateOf(config.enableSniff) }
+    var blockProxyQuic by remember(config) { mutableStateOf(config.blockProxyQuic) }
     var ipv6Strategy by remember(config) { mutableStateOf(config.ipv6Strategy) }
     var selectedTunStack by remember(tunStack) { mutableStateOf(tunStack.ifBlank { "gvisor" }) }
     var forceDomesticText by remember(config) { mutableStateOf(config.forceDomesticDnsDomains.joinToString("\n")) }
@@ -93,6 +94,7 @@ fun DnsSettingsScreen(
                                 enableFakeIpInTun = enableFakeIp,
                                 tunStrictRoute = strictRoute,
                                 enableSniff = enableSniff,
+                                blockProxyQuic = blockProxyQuic,
                                 ipv6Strategy = ipv6Strategy,
                                 forceDomesticDnsDomains = forceDomesticText.lines().map { it.trim() }.filter { it.isNotEmpty() },
                                 forceRemoteDnsDomains = forceRemoteText.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -216,6 +218,14 @@ fun DnsSettingsScreen(
             ) {
                 Text("开启协议与域名嗅探 (Sniff)")
                 Switch(checked = enableSniff, onCheckedChange = { enableSniff = it })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("禁用代理 QUIC (UDP 443，加速网页)")
+                Switch(checked = blockProxyQuic, onCheckedChange = { blockProxyQuic = it })
             }
 
             OutlinedTextField(

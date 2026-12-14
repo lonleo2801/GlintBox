@@ -243,6 +243,11 @@ public sealed class WfpKillSwitchManager : IDisposable
                     if (!string.IsNullOrWhiteSpace(selfExe) && File.Exists(selfExe))
                     {
                         AddAppPermit(selfExe, "Permit GlintBox UI");
+                        var remoteHostExe = Path.Combine(Path.GetDirectoryName(selfExe) ?? string.Empty, "GlintBox.RemoteHost.exe");
+                        if (File.Exists(remoteHostExe))
+                        {
+                            AddAppPermit(remoteHostExe, "Permit GlintBox RemoteHost");
+                        }
                     }
 
                     switch (config.Scope)

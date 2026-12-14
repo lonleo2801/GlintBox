@@ -1,0 +1,21 @@
+[Unit]
+Description=GlintBox Remote Desktop Signaling & E2E Encrypted Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=glintrelay
+Group=glintrelay
+EnvironmentFile=/etc/glintbox-relay.env
+ExecStart=/usr/local/bin/glintbox-relay
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

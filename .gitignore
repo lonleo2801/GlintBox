@@ -11,6 +11,7 @@ windows/installer/publish/
 windows/installer/output/
 windows/assets/core/sing-box.exe
 windows/assets/core/*.zip
+relay-server/dist/
 
 # Android / Gradle / Signing
 android/.gradle/

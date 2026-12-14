@@ -1,0 +1,11 @@
+services:
+  glintbox-relay:
+    build: .
+    container_name: glintbox-relay
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      GLINTBOX_RELAY_PORT: "${GLINTBOX_RELAY_PORT:-19790}"
+      GLINTBOX_RELAY_UDP_PORT: "${GLINTBOX_RELAY_UDP_PORT:-19790}"
+      GLINTBOX_RELAY_TOKEN: "${GLINTBOX_RELAY_TOKEN:?Set GLINTBOX_RELAY_TOKEN in .env}"
+      GLINTBOX_RELAY_MAX_TUNNELS: "${GLINTBOX_RELAY_MAX_TUNNELS:-64}"

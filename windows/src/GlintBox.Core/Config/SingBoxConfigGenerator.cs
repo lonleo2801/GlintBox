@@ -19,6 +19,19 @@ public sealed class SingBoxConfigGenerator
         WriteIndented = true
     };
 
+    private static readonly string[] GoogleProxyOverrideDomains =
+    {
+        "gstatic.com",
+        "googleapis.com",
+        "google.com",
+        "googleusercontent.com",
+        "ggpht.com",
+        "gvt1.com",
+        "gvt2.com",
+        "recaptcha.net",
+        "ampproject.org"
+    };
+
     public string Generate(AppState state, ConfigGenerationOptions options)
     {
         if (state.ProfileMode == ConfigProfileMode.RawJson &&
@@ -230,6 +243,34 @@ public sealed class SingBoxConfigGenerator
             node["route"] = route;
         }
 
+        if (existingOutbounds.Any(o => string.Equals(o?["tag"]?.GetValue<string>(), "direct", StringComparison.Ordinal)))
+        {
+            var route = node["route"] as JsonObject ?? new JsonObject();
+            var rules = route["rules"] as JsonArray ?? new JsonArray();
+            var hasRemoteHostDirect = rules.Any(r =>
+                r?["process_name"] is JsonArray arr &&
+                arr.Any(x => string.Equals(x?.GetValue<string>(), "GlintBox.RemoteHost.exe", StringComparison.OrdinalIgnoreCase)));
+            if (!hasRemoteHostDirect)
+            {
+                var insertIdx = 0;
+                for (var i = 0; i < rules.Count; i++)
+                {
+                    var action = rules[i]?["action"]?.GetValue<string>();
+                    if (action is "sniff" or "hijack-dns" || rules[i]?["ip_is_private"]?.GetValue<bool>() == true)
+                    {
+                        insertIdx = i + 1;
+                    }
+                }
+                rules.Insert(insertIdx, new JsonObject
+                {
+                    ["process_name"] = new JsonArray("GlintBox.RemoteHost.exe"),
+                    ["outbound"] = "direct"
+                });
+                route["rules"] = rules;
+                node["route"] = route;
+            }
+        }
+
         return node.ToJsonString(PrettyOptions);
     }
 
@@ -384,6 +425,7 @@ public sealed class SingBoxConfigGenerator
             ? null
             : dnsCfg.ClientSubnet.Trim();
         var isIpv4Only = string.Equals(dnsCfg.Ipv6Strategy, "ipv4_only", StringComparison.OrdinalIgnoreCase);
+        var tunHasIpv6 = dnsCfg.Ipv6Strategy is "prefer_ipv6" or "ipv6_only" or "as_is";
 
         // 6. DNS Rules
         if (hasPrivateRs)
@@ -406,27 +448,27 @@ public sealed class SingBoxConfigGenerator
 
         if (useFakeIp)
         {
-            var globalFakeIpQueryTypes = isIpv4Only ? new[] { "A" } : new[] { "A", "AAAA" };
+            var suppressFakeIpIpv6 = isIpv4Only || !tunHasIpv6;
+            var globalFakeIpQueryTypes = suppressFakeIpIpv6 ? new[] { "A" } : new[] { "A", "AAAA" };
+            var globalSuppressTypes = suppressFakeIpIpv6 ? new[] { "AAAA", "HTTPS", "SVCB" } : new[] { "HTTPS", "SVCB" };
 
             // 6a. Domestic / LAN exclusions MUST precede FakeIP and Claude catch-all rules
             AppendDomesticSuffixRule(rules, forceDomestic, domesticTag, domesticClientSubnet);
             AppendDomesticSuffixRule(rules, NormalizeDomainList(dnsCfg.FakeIpExcludeDomains), domesticTag, domesticClientSubnet);
 
-            // 6b. Claude DNS rules (block AAAA if ipv4_only, answer A via FakeIP so landing node resolves remotely, fallback HTTPS/SVCB to dns-claude)
+            // 6b. Claude DNS rules (suppress HTTPS/SVCB and unroutable AAAA in FakeIP, answer A via FakeIP, fallback other records to dns-claude)
             if (includeClaudeDns)
             {
-                var claudeIpv4Only = state.ClaudePreset.ForceIpv4 || isIpv4Only;
+                var claudeIpv4Only = state.ClaudePreset.ForceIpv4 || suppressFakeIpIpv6;
                 var claudeFakeIpTypes = claudeIpv4Only ? new[] { "A" } : new[] { "A", "AAAA" };
+                var claudeSuppressTypes = claudeIpv4Only ? new[] { "AAAA", "HTTPS", "SVCB" } : new[] { "HTTPS", "SVCB" };
 
-                if (claudeIpv4Only)
+                AppendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains, r =>
                 {
-                    AppendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains, r =>
-                    {
-                        r["query_type"] = new JsonArray("AAAA");
-                        r["action"] = "predefined";
-                        r["rcode"] = "NOERROR";
-                    });
-                }
+                    r["query_type"] = ToJsonStringArray(claudeSuppressTypes);
+                    r["action"] = "predefined";
+                    r["rcode"] = "NOERROR";
+                });
 
                 AppendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains, r =>
                 {
@@ -440,9 +482,16 @@ public sealed class SingBoxConfigGenerator
                 });
             }
 
-            // 6c. Force-remote domains also resolve via FakeIP (with non-A/AAAA fallback to remoteTag)
+            // 6c. Force-remote domains also suppress HTTPS/SVCB in FakeIP and resolve via FakeIP (with non-A/AAAA fallback to remoteTag)
             if (forceRemote.Count > 0)
             {
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(forceRemote),
+                    ["query_type"] = ToJsonStringArray(globalSuppressTypes),
+                    ["action"] = "predefined",
+                    ["rcode"] = "NOERROR"
+                });
                 rules.Add(new JsonObject
                 {
                     ["domain_suffix"] = ToJsonStringArray(forceRemote),
@@ -452,6 +501,29 @@ public sealed class SingBoxConfigGenerator
                 rules.Add(new JsonObject
                 {
                     ["domain_suffix"] = ToJsonStringArray(forceRemote),
+                    ["server"] = remoteTag
+                });
+            }
+
+            // 6c-2. Google CDN anti-CN-hijack override MUST precede geosite-cn so gstatic/googleapis never resolve to China IPs
+            if (state.RoutingMode == RoutingMode.Rule && proxyAvailable)
+            {
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
+                    ["query_type"] = ToJsonStringArray(globalSuppressTypes),
+                    ["action"] = "predefined",
+                    ["rcode"] = "NOERROR"
+                });
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
+                    ["query_type"] = ToJsonStringArray(globalFakeIpQueryTypes),
+                    ["server"] = "dns-fakeip"
+                });
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
                     ["server"] = remoteTag
                 });
             }
@@ -471,33 +543,22 @@ public sealed class SingBoxConfigGenerator
                 rules.Add(cnRule);
             }
 
-            // 6e. Catch-all FakeIP for unmatched overseas traffic (suppress AAAA first when ipv4_only)
-            if (isIpv4Only)
+            // 6e. Catch-all FakeIP for unmatched overseas traffic (suppress HTTPS/SVCB and optionally AAAA first so browsers get ~0ms A FakeIP without 400ms+ DoH Type65 stall)
+            rules.Add(new JsonObject
             {
-                rules.Add(new JsonObject
-                {
-                    ["query_type"] = new JsonArray("AAAA"),
-                    ["action"] = "predefined",
-                    ["rcode"] = "NOERROR"
-                });
-                rules.Add(new JsonObject
-                {
-                    ["query_type"] = new JsonArray("A"),
-                    ["server"] = "dns-fakeip"
-                });
-            }
-            else
+                ["query_type"] = ToJsonStringArray(globalSuppressTypes),
+                ["action"] = "predefined",
+                ["rcode"] = "NOERROR"
+            });
+            rules.Add(new JsonObject
             {
-                rules.Add(new JsonObject
-                {
-                    ["query_type"] = new JsonArray("A", "AAAA"),
-                    ["server"] = "dns-fakeip"
-                });
-            }
+                ["query_type"] = ToJsonStringArray(globalFakeIpQueryTypes),
+                ["server"] = "dns-fakeip"
+            });
         }
         else
         {
-            // RealIP mode: Hosts -> Private -> Claude (dns-claude) -> ForceDomestic -> ForceRemote -> CN -> Final
+            // RealIP mode: Hosts -> Private -> Claude (dns-claude) -> ForceDomestic -> ForceRemote -> Google override -> CN -> Final
             if (includeClaudeDns)
             {
                 if (state.ClaudePreset.ForceIpv4)
@@ -523,6 +584,15 @@ public sealed class SingBoxConfigGenerator
                 rules.Add(new JsonObject
                 {
                     ["domain_suffix"] = ToJsonStringArray(forceRemote),
+                    ["server"] = remoteTag
+                });
+            }
+
+            if (state.RoutingMode == RoutingMode.Rule && proxyAvailable)
+            {
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
                     ["server"] = remoteTag
                 });
             }
@@ -774,9 +844,42 @@ public sealed class SingBoxConfigGenerator
         // Catch port 53 traffic to private ISP/router IPs before ip_is_private -> direct
         rules.Add(new JsonObject { ["port"] = 53, ["action"] = "hijack-dns" });
         rules.Add(new JsonObject { ["ip_is_private"] = true, ["outbound"] = "direct" });
+        // Always bypass VPN proxy for GlintBox.RemoteHost.exe so LAN / IPv6 / HK GCP relay stay direct without double-hop latency
+        rules.Add(new JsonObject
+        {
+            ["process_name"] = new JsonArray("GlintBox.RemoteHost.exe"),
+            ["outbound"] = "direct"
+        });
         rules.Add(new JsonObject { ["clash_mode"] = "direct", ["outbound"] = "direct" });
 
-        // Custom user rules (highest priority)
+        var hasAnthropic = state.ClaudePreset.Enabled &&
+                           state.RoutingMode != RoutingMode.Direct &&
+                           FileExistsIn(rsDir, "geosite-anthropic.srs");
+        if (hasAnthropic)
+        {
+            EnsureRuleSet("geosite-anthropic", "geosite-anthropic.srs");
+        }
+
+        // Fast ICMP QUIC/STUN reject rules MUST precede CustomRules so Claude preset domain/IP rules cannot shadow them
+        if (state.ClaudePreset.Enabled && state.RoutingMode != RoutingMode.Direct)
+        {
+            foreach (var cr in BuildClaudeRejectRules(state, hasAnthropic))
+            {
+                rules.Add(cr);
+            }
+        }
+
+        if (state.DnsOverride.BlockProxyQuic && state.RoutingMode != RoutingMode.Direct && activeProxyTags.Count > 0)
+        {
+            rules.Add(new JsonObject
+            {
+                ["protocol"] = "quic",
+                ["action"] = "reject",
+                ["method"] = "default"
+            });
+        }
+
+        // Custom user rules (highest priority after fast sniffed QUIC & Claude STUN/QUIC reject)
         foreach (var cr in state.CustomRules.Where(r => r.Enabled).OrderBy(r => r.Order))
         {
             var rObj = BuildCustomRuleObject(cr, state, rsDir, EnsureRuleSet);
@@ -786,23 +889,29 @@ public sealed class SingBoxConfigGenerator
             }
         }
 
-        // Claude Preset rules (never fallback to direct)
+        // Claude Preset outbound rules (never fallback to direct)
         if (state.ClaudePreset.Enabled && state.RoutingMode != RoutingMode.Direct)
         {
-            var hasAnthropic = FileExistsIn(rsDir, "geosite-anthropic.srs");
-            if (hasAnthropic)
-            {
-                EnsureRuleSet("geosite-anthropic", "geosite-anthropic.srs");
-            }
-
             var claudeTarget = activeProxyTags.Count > 0
                 ? "claude"
                 : (state.ClaudePreset.LinkKillSwitch ? "__reject__" : "direct");
 
-            foreach (var cr in BuildClaudeRouteRules(state, claudeTarget, hasAnthropic))
+            foreach (var cr in BuildClaudeOutboundRules(state, claudeTarget, hasAnthropic))
             {
                 rules.Add(cr);
             }
+        }
+
+        if (state.DnsOverride.BlockProxyQuic && state.RoutingMode != RoutingMode.Direct && activeProxyTags.Count > 0)
+        {
+            rules.Add(new JsonObject
+            {
+                ["clash_mode"] = "global",
+                ["network"] = "udp",
+                ["port"] = 443,
+                ["action"] = "reject",
+                ["method"] = "default"
+            });
         }
 
         rules.Add(new JsonObject { ["clash_mode"] = "global", ["outbound"] = "proxy" });
@@ -817,6 +926,28 @@ public sealed class SingBoxConfigGenerator
                 {
                     ["rule_set"] = new JsonArray("geosite-private"),
                     ["outbound"] = "direct"
+                });
+            }
+
+            // Override geosite-cn for Google static asset CDNs so gstatic/googleapis/recaptcha never get hijacked to slow mainland IPs
+            if (activeProxyTags.Count > 0)
+            {
+                if (state.DnsOverride.BlockProxyQuic)
+                {
+                    rules.Add(new JsonObject
+                    {
+                        ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
+                        ["network"] = "udp",
+                        ["port"] = 443,
+                        ["action"] = "reject",
+                        ["method"] = "default"
+                    });
+                }
+
+                rules.Add(new JsonObject
+                {
+                    ["domain_suffix"] = ToJsonStringArray(GoogleProxyOverrideDomains),
+                    ["outbound"] = "proxy"
                 });
             }
 
@@ -837,6 +968,17 @@ public sealed class SingBoxConfigGenerator
                 {
                     ["rule_set"] = new JsonArray("geoip-cn"),
                     ["outbound"] = "direct"
+                });
+            }
+
+            if (state.DnsOverride.BlockProxyQuic && activeProxyTags.Count > 0)
+            {
+                rules.Add(new JsonObject
+                {
+                    ["network"] = "udp",
+                    ["port"] = 443,
+                    ["action"] = "reject",
+                    ["method"] = "default"
                 });
             }
 
@@ -955,11 +1097,18 @@ public sealed class SingBoxConfigGenerator
 
     private static List<JsonObject> BuildClaudeRouteRules(AppState state, string targetOutbound, bool hasAntropicRuleSet)
     {
+        var list = BuildClaudeRejectRules(state, hasAntropicRuleSet);
+        list.AddRange(BuildClaudeOutboundRules(state, targetOutbound, hasAntropicRuleSet));
+        return list;
+    }
+
+    private static List<JsonObject> BuildClaudeRejectRules(AppState state, bool hasAntropicRuleSet)
+    {
         var list = new List<JsonObject>();
         var domains = GetEffectiveClaudeDomains(state);
         var officialCidrs = ClaudePresetConfig.OfficialAnthropicIpCidrs;
 
-        // Block QUIC for Claude domains & official Anthropic AS399358 CIDRs (prevents UDP fallback / jitter)
+        // Immediately reject QUIC (UDP 443) for Claude domains & official Anthropic AS399358 CIDRs (method=default sends instant ICMP unreachable)
         if (state.ClaudePreset.BlockQuic)
         {
             if (hasAntropicRuleSet)
@@ -969,7 +1118,7 @@ public sealed class SingBoxConfigGenerator
                     ["rule_set"] = new JsonArray("geosite-anthropic"),
                     ["protocol"] = "quic",
                     ["action"] = "reject",
-                    ["method"] = "drop"
+                    ["method"] = "default"
                 });
             }
 
@@ -981,7 +1130,7 @@ public sealed class SingBoxConfigGenerator
                     ["network"] = "udp",
                     ["port"] = 443,
                     ["action"] = "reject",
-                    ["method"] = "drop"
+                    ["method"] = "default"
                 });
             }
 
@@ -993,10 +1142,39 @@ public sealed class SingBoxConfigGenerator
                     ["network"] = "udp",
                     ["port"] = 443,
                     ["action"] = "reject",
-                    ["method"] = "drop"
+                    ["method"] = "default"
                 });
             }
         }
+
+        if (state.ClaudePreset.BlockWebRtcStun)
+        {
+            var procs = state.ClaudePreset.CustomProcessNames
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (procs.Count > 0)
+            {
+                list.Add(new JsonObject
+                {
+                    ["process_name"] = new JsonArray(procs.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+                    ["network"] = "udp",
+                    ["port"] = new JsonArray(3478, 19302),
+                    ["action"] = "reject",
+                    ["method"] = "default"
+                });
+            }
+        }
+
+        return list;
+    }
+
+    private static List<JsonObject> BuildClaudeOutboundRules(AppState state, string targetOutbound, bool hasAntropicRuleSet)
+    {
+        var list = new List<JsonObject>();
+        var domains = GetEffectiveClaudeDomains(state);
+        var officialCidrs = ClaudePresetConfig.OfficialAnthropicIpCidrs;
 
         // Route Anthropic ruleset
         if (hasAntropicRuleSet)
@@ -1028,7 +1206,7 @@ public sealed class SingBoxConfigGenerator
             list.Add(r);
         }
 
-        // Route Claude Desktop / CLI processes (optionally block WebRTC STUN UDP 3478/19302 first)
+        // Route Claude Desktop / CLI processes
         var procs = state.ClaudePreset.CustomProcessNames
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p => p.Trim())
@@ -1036,22 +1214,9 @@ public sealed class SingBoxConfigGenerator
             .ToList();
         if (procs.Count > 0)
         {
-            var procArray = new JsonArray(procs.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
-            if (state.ClaudePreset.BlockWebRtcStun)
-            {
-                list.Add(new JsonObject
-                {
-                    ["process_name"] = procArray.DeepClone(),
-                    ["network"] = "udp",
-                    ["port"] = new JsonArray(3478, 19302),
-                    ["action"] = "reject",
-                    ["method"] = "drop"
-                });
-            }
-
             var r = new JsonObject
             {
-                ["process_name"] = procArray
+                ["process_name"] = new JsonArray(procs.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray())
             };
             ApplyRouteAction(r, targetOutbound);
             list.Add(r);

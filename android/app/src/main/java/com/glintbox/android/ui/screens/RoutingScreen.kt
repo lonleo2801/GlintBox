@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,10 +62,14 @@ import com.glintbox.android.model.RuleActionType
 import com.glintbox.android.model.RuleMatchType
 import com.glintbox.android.model.RuleTestInput
 import com.glintbox.android.model.RuleTestResult
+import com.glintbox.android.ui.InstalledAppInfo
+import com.glintbox.android.ui.components.AppMultiSelectList
 
 @Composable
 fun RoutingScreen(
     state: AppState,
+    installedApps: List<InstalledAppInfo>,
+    onLoadApps: () -> Unit,
     isBusy: Boolean,
     onSelectRoutingMode: (RoutingMode) -> Unit,
     onOpenPerAppProxy: () -> Unit,
@@ -277,6 +282,8 @@ fun RoutingScreen(
         CustomRuleEditorDialog(
             initial = rule,
             state = state,
+            installedApps = installedApps,
+            onLoadApps = onLoadApps,
             onDismiss = { editingRule = null },
             onSave = {
                 editingRule = null
@@ -298,6 +305,8 @@ fun RoutingScreen(
 private fun CustomRuleEditorDialog(
     initial: CustomRule,
     state: AppState,
+    installedApps: List<InstalledAppInfo>,
+    onLoadApps: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (CustomRule) -> Unit
 ) {
@@ -309,6 +318,7 @@ private fun CustomRuleEditorDialog(
     var matchMenuExpanded by remember { mutableStateOf(false) }
     var actionMenuExpanded by remember { mutableStateOf(false) }
     var nodeMenuExpanded by remember { mutableStateOf(false) }
+    var showAppPickerDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -345,6 +355,20 @@ private fun CustomRuleEditorDialog(
                     label = { Text("匹配内容 (逗号或换行分隔)") },
                     minLines = 2
                 )
+
+                if (matchType == RuleMatchType.PROCESS_NAME) {
+                    FilledTonalButton(
+                        onClick = {
+                            onLoadApps()
+                            showAppPickerDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("从已安装应用多选（支持筛选/全选/拖选）")
+                    }
+                }
 
                 ExposedDropdownMenuBox(expanded = actionMenuExpanded, onExpandedChange = { actionMenuExpanded = it }) {
                     OutlinedTextField(
@@ -407,6 +431,57 @@ private fun CustomRuleEditorDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+
+    if (showAppPickerDialog) {
+        val initialSelected = remember(showAppPickerDialog, pattern) {
+            pattern.split(',', ';', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        var pickedPackages by remember(initialSelected) { mutableStateOf(initialSelected) }
+        var search by remember { mutableStateOf("") }
+        var includeSystem by remember { mutableStateOf(true) }
+
+        AlertDialog(
+            onDismissRequest = { showAppPickerDialog = false },
+            title = { Text("多选应用包名") },
+            text = {
+                AppMultiSelectList(
+                    apps = installedApps,
+                    selectedPackages = pickedPackages,
+                    onSelectionChange = { pickedPackages = it },
+                    search = search,
+                    onSearchChange = { search = it },
+                    includeSystem = includeSystem,
+                    onIncludeSystemChange = { includeSystem = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 260.dp, max = 420.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pickedPackages.isNotEmpty(),
+                    onClick = {
+                        pattern = pickedPackages.sorted().joinToString(", ")
+                        if (name == "新规则" || name.isBlank()) {
+                            name = if (pickedPackages.size == 1) {
+                                val pkg = pickedPackages.first()
+                                installedApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                            } else {
+                                "应用分流 (${pickedPackages.size} 个)"
+                            }
+                        }
+                        showAppPickerDialog = false
+                    }
+                ) { Text("确定 (${pickedPackages.size})") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppPickerDialog = false }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable

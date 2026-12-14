@@ -626,4 +626,200 @@ public class SingBoxConfigCheckIntegrationTests
         Assert.True(realRemoteForceDnsIdx > realClaudeDnsIdx);
         AssertSingBoxCheckPasses(realIpJson);
     }
+
+    [Fact]
+    public void SingBoxCheck_GoogleCdnAntiHijack_FakeIpHttpsSvcb_And_FastQuicReject_Pass()
+    {
+        var rsDir = FindSharedRuleSetsDir();
+        var gen = new SingBoxConfigGenerator();
+
+        var state = BuildRichSampleState();
+        state.EnableTun = true;
+        state.EnableSystemProxy = true;
+        ClaudeSafePresets.ApplySafeRoutingPreset(state);
+        ClaudeSafePresets.ApplySafeDnsPreset(state.DnsOverride, enableFakeIp: true);
+        state.DnsOverride.BlockProxyQuic = true;
+
+        var json = gen.Generate(state, new ConfigGenerationOptions
+        {
+            RuleSetsDirectory = rsDir,
+            CacheDbPath = Path.Combine(Path.GetTempPath(), $"sb_google_fix_{Guid.NewGuid():N}.db")
+        });
+
+        var rootObj = JsonNode.Parse(json)!.AsObject();
+        var dnsRules = rootObj["dns"]!["rules"]!.AsArray();
+
+        static string? GetStr(JsonObject r, string key) =>
+            r[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+        static int? GetInt(JsonObject r, string key) =>
+            r[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+
+        static bool HasQueryType(JsonObject r, string qt) =>
+            r["query_type"] is JsonArray qArr && qArr.OfType<JsonValue>().Any(x => x.TryGetValue<string>(out var s) && s == qt);
+
+        static bool HasDomainSuffix(JsonObject r, string suffix) =>
+            r["domain_suffix"] is JsonArray dArr && dArr.OfType<JsonValue>().Any(x => x.TryGetValue<string>(out var s) && s == suffix);
+
+        static bool HasRuleSet(JsonObject r, string tag) =>
+            r["rule_set"] is JsonArray rArr && rArr.OfType<JsonValue>().Any(x => x.TryGetValue<string>(out var s) && s == tag);
+
+        var googleFakeIpIdx = -1;
+        var googleSuppressIdx = -1;
+        var claudeSuppressIdx = -1;
+        var catchAllSuppressIdx = -1;
+        var catchAllFakeIpIdx = -1;
+        var dnsCnIdx = -1;
+
+        for (var i = 0; i < dnsRules.Count; i++)
+        {
+            var r = dnsRules[i]!.AsObject();
+            var server = GetStr(r, "server");
+            var action = GetStr(r, "action");
+
+            if (claudeSuppressIdx < 0 && HasDomainSuffix(r, "stripe.com") && action == "predefined" && HasQueryType(r, "HTTPS") && HasQueryType(r, "SVCB"))
+                claudeSuppressIdx = i;
+            if (googleSuppressIdx < 0 && HasDomainSuffix(r, "gstatic.com") && action == "predefined" && HasQueryType(r, "HTTPS") && HasQueryType(r, "SVCB"))
+                googleSuppressIdx = i;
+            if (googleFakeIpIdx < 0 && HasDomainSuffix(r, "gstatic.com") && server == "dns-fakeip")
+                googleFakeIpIdx = i;
+            if (dnsCnIdx < 0 && HasRuleSet(r, "geosite-cn"))
+                dnsCnIdx = i;
+            if (catchAllSuppressIdx < 0 && action == "predefined" && r["domain_suffix"] is null && r["domain"] is null && r["rule_set"] is null && HasQueryType(r, "HTTPS") && HasQueryType(r, "SVCB"))
+                catchAllSuppressIdx = i;
+            if (catchAllFakeIpIdx < 0 && server == "dns-fakeip" && r["domain_suffix"] is null && r["domain"] is null && r["rule_set"] is null)
+                catchAllFakeIpIdx = i;
+        }
+
+        Assert.True(claudeSuppressIdx >= 0, "Claude HTTPS/SVCB predefined NOERROR rule should exist");
+        Assert.True(googleSuppressIdx >= 0 && googleFakeIpIdx > googleSuppressIdx, "Google HTTPS/SVCB suppression must precede Google FakeIP");
+        Assert.True(dnsCnIdx > googleFakeIpIdx, $"Google CDN FakeIP ({googleFakeIpIdx}) must precede geosite-cn ({dnsCnIdx})");
+        Assert.True(catchAllSuppressIdx > dnsCnIdx && catchAllFakeIpIdx > catchAllSuppressIdx, "Catch-all HTTPS/SVCB suppression must precede catch-all FakeIP");
+
+        var routeRules = rootObj["route"]!["rules"]!.AsArray();
+        var claudePresetQuicRejectIdx = -1;
+        var globalProxyQuicIdx = -1;
+        var googleUdp443Idx = -1;
+        var globalOverseasUdp443Idx = -1;
+        var claudeCustomRuleIdx = -1;
+        var routeGoogleProxyIdx = -1;
+        var routeCnIdx = -1;
+        var routeNotCnIdx = -1;
+
+        for (var i = 0; i < routeRules.Count; i++)
+        {
+            var r = routeRules[i]!.AsObject();
+            var action = GetStr(r, "action");
+            if (action == "reject")
+            {
+                Assert.NotEqual("drop", GetStr(r, "method"));
+            }
+
+            if (claudePresetQuicRejectIdx < 0 && action == "reject" && HasDomainSuffix(r, "claude.ai") && GetStr(r, "network") == "udp" && GetInt(r, "port") == 443)
+                claudePresetQuicRejectIdx = i;
+            if (globalProxyQuicIdx < 0 && action == "reject" && GetStr(r, "protocol") == "quic" && r["rule_set"] is null && r["domain_suffix"] is null)
+                globalProxyQuicIdx = i;
+            if (googleUdp443Idx < 0 && action == "reject" && HasDomainSuffix(r, "gstatic.com") && HasDomainSuffix(r, "ampproject.org") && GetStr(r, "network") == "udp" && GetInt(r, "port") == 443)
+                googleUdp443Idx = i;
+            if (globalOverseasUdp443Idx < 0 && action == "reject" && GetStr(r, "network") == "udp" && GetInt(r, "port") == 443 && r["domain_suffix"] is null && r["ip_cidr"] is null && r["clash_mode"] is null)
+                globalOverseasUdp443Idx = i;
+            if (claudeCustomRuleIdx < 0 && GetStr(r, "outbound") == "claude" && HasDomainSuffix(r, "claude.ai"))
+                claudeCustomRuleIdx = i;
+            if (routeGoogleProxyIdx < 0 && GetStr(r, "outbound") == "proxy" && HasDomainSuffix(r, "gstatic.com") && HasDomainSuffix(r, "ampproject.org"))
+                routeGoogleProxyIdx = i;
+            if (routeCnIdx < 0 && GetStr(r, "outbound") == "direct" && HasRuleSet(r, "geosite-cn"))
+                routeCnIdx = i;
+            if (routeNotCnIdx < 0 && GetStr(r, "outbound") == "proxy" && HasRuleSet(r, "geosite-geolocation-!cn"))
+                routeNotCnIdx = i;
+        }
+
+        Assert.True(claudePresetQuicRejectIdx >= 0 && globalProxyQuicIdx >= 0 && googleUdp443Idx >= 0 && globalOverseasUdp443Idx >= 0);
+        Assert.True(claudePresetQuicRejectIdx < claudeCustomRuleIdx, "Claude QUIC reject must precede Claude custom outbound rule");
+        Assert.True(globalProxyQuicIdx < claudeCustomRuleIdx, "Sniffed QUIC protocol reject must precede custom outbound rules");
+        Assert.True(googleUdp443Idx < routeGoogleProxyIdx && routeGoogleProxyIdx < routeCnIdx, $"Google UDP/443 reject ({googleUdp443Idx}) -> Google proxy route ({routeGoogleProxyIdx}) must precede geosite-cn ({routeCnIdx})");
+        Assert.True(globalOverseasUdp443Idx > routeCnIdx && globalOverseasUdp443Idx < routeNotCnIdx, $"Overseas UDP/443 reject ({globalOverseasUdp443Idx}) must come after geosite-cn ({routeCnIdx}) and before geosite-geolocation-!cn ({routeNotCnIdx}) so direct/CN non-QUIC UDP/443 is preserved");
+
+        AssertSingBoxCheckPasses(json);
+
+        // prefer_ipv4 + TUN FakeIP (IPv4-only TUN) must NOT emit unroutable AAAA FakeIP
+        state.DnsOverride.Ipv6Strategy = "prefer_ipv4";
+        var preferIpv4Json = gen.Generate(state, new ConfigGenerationOptions
+        {
+            RuleSetsDirectory = rsDir,
+            CacheDbPath = Path.Combine(Path.GetTempPath(), $"sb_google_p4_{Guid.NewGuid():N}.db")
+        });
+        var preferIpv4DnsRules = JsonNode.Parse(preferIpv4Json)!["dns"]!["rules"]!.AsArray();
+        var p4CatchAllSuppress = preferIpv4DnsRules.Select(x => x!.AsObject()).FirstOrDefault(r =>
+            GetStr(r, "action") == "predefined" && r["domain_suffix"] is null && r["domain"] is null && r["rule_set"] is null);
+        var p4CatchAllFakeIp = preferIpv4DnsRules.Select(x => x!.AsObject()).FirstOrDefault(r =>
+            GetStr(r, "server") == "dns-fakeip" && r["domain_suffix"] is null && r["domain"] is null && r["rule_set"] is null);
+        Assert.NotNull(p4CatchAllSuppress);
+        Assert.NotNull(p4CatchAllFakeIp);
+        Assert.True(HasQueryType(p4CatchAllSuppress!, "AAAA") && HasQueryType(p4CatchAllSuppress!, "HTTPS") && HasQueryType(p4CatchAllSuppress!, "SVCB"));
+        Assert.True(HasQueryType(p4CatchAllFakeIp!, "A"));
+        Assert.False(HasQueryType(p4CatchAllFakeIp!, "AAAA"));
+        AssertSingBoxCheckPasses(preferIpv4Json);
+
+        // RealIP mode check
+        ClaudeSafePresets.ApplySafeDnsPreset(state.DnsOverride, enableFakeIp: false);
+        state.DnsOverride.BlockProxyQuic = true;
+        var realIpJson = gen.Generate(state, new ConfigGenerationOptions
+        {
+            RuleSetsDirectory = rsDir,
+            CacheDbPath = Path.Combine(Path.GetTempPath(), $"sb_google_realip_{Guid.NewGuid():N}.db")
+        });
+        var realDnsRules = JsonNode.Parse(realIpJson)!["dns"]!["rules"]!.AsArray();
+        var realGoogleDnsIdx = -1;
+        var realCnDnsIdx = -1;
+        for (var i = 0; i < realDnsRules.Count; i++)
+        {
+            var r = realDnsRules[i]!.AsObject();
+            if (realGoogleDnsIdx < 0 && GetStr(r, "server") == "dns-remote" && HasDomainSuffix(r, "gstatic.com"))
+                realGoogleDnsIdx = i;
+            if (realCnDnsIdx < 0 && GetStr(r, "server") == "dns-cn" && HasRuleSet(r, "geosite-cn"))
+                realCnDnsIdx = i;
+        }
+        Assert.True(realGoogleDnsIdx >= 0 && realCnDnsIdx > realGoogleDnsIdx);
+        AssertSingBoxCheckPasses(realIpJson);
+    }
+
+    [Fact]
+    public void SingBoxCheck_RemoteHostExe_RoutesDirectBeforeProxyOrGlobal()
+    {
+        var state = BuildRichSampleState();
+        state.RoutingMode = RoutingMode.Global;
+        var rsDir = FindSharedRuleSetsDir();
+        var gen = new SingBoxConfigGenerator();
+
+        var json = gen.Generate(state, new ConfigGenerationOptions
+        {
+            RuleSetsDirectory = rsDir,
+            CacheDbPath = Path.Combine(Path.GetTempPath(), $"sb_rh_direct_{Guid.NewGuid():N}.db")
+        });
+
+        var routeRules = JsonNode.Parse(json)!["route"]!["rules"]!.AsArray();
+        var rhIdx = -1;
+        var globalIdx = -1;
+        for (var i = 0; i < routeRules.Count; i++)
+        {
+            var r = routeRules[i]!.AsObject();
+            if (rhIdx < 0 &&
+                r["outbound"]?.GetValue<string>() == "direct" &&
+                r["process_name"] is JsonArray arr &&
+                arr.Any(x => x?.GetValue<string>() == "GlintBox.RemoteHost.exe"))
+            {
+                rhIdx = i;
+            }
+            if (globalIdx < 0 &&
+                r["clash_mode"]?.GetValue<string>() == "global" &&
+                r["outbound"]?.GetValue<string>() == "proxy")
+            {
+                globalIdx = i;
+            }
+        }
+
+        Assert.True(rhIdx >= 0, "Expected GlintBox.RemoteHost.exe direct rule");
+        Assert.True(globalIdx > rhIdx, "Expected GlintBox.RemoteHost.exe direct rule to precede global proxy rule");
+        AssertSingBoxCheckPasses(json);
+    }
 }

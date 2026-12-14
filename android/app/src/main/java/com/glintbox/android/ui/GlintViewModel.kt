@@ -38,6 +38,15 @@ import com.glintbox.android.model.RuleTestInput
 import com.glintbox.android.model.RuleTestResult
 import com.glintbox.android.model.SubscriptionProfile
 import com.glintbox.android.model.VpnStatus
+import com.glintbox.android.remote.LanDiscoveryClient
+import com.glintbox.android.remote.PairedHostRecord
+import com.glintbox.android.remote.RelayHostPresence
+import com.glintbox.android.remote.RelaySettings
+import com.glintbox.android.remote.RelaySignalingClient
+import com.glintbox.android.remote.RemoteKeyStore
+import com.glintbox.android.remote.RemotePairingOffer
+import com.glintbox.android.remote.RemoteSessionClient
+import com.glintbox.android.remote.RemoteTrustStore
 import com.glintbox.android.service.VpnBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -101,8 +110,31 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateProgress = MutableStateFlow<Pair<Long, Long>?>(null)
     val updateProgress: StateFlow<Pair<Long, Long>?> = _updateProgress.asStateFlow()
 
+    private val _updateDownloadError = MutableStateFlow<String?>(null)
+    val updateDownloadError: StateFlow<String?> = _updateDownloadError.asStateFlow()
+
     private var connectionPollingJob: Job? = null
     private var autoCheckedUpdateOnce = false
+
+    private val remoteKeyStore = RemoteKeyStore(app)
+    private val remoteTrustStore = RemoteTrustStore(app)
+    private val lanDiscoveryClient = LanDiscoveryClient(app)
+    val remoteSessionClient = RemoteSessionClient(app, remoteKeyStore, remoteTrustStore)
+
+    val remotePairedHosts = remoteTrustStore.hosts
+    val remoteRelaySettings = remoteTrustStore.relaySettings
+    val remoteDiscoveredHosts = lanDiscoveryClient.discoveredHosts
+    val remoteScanning = lanDiscoveryClient.isScanning
+    val remoteSessionState = remoteSessionClient.uiState
+
+    private val _remoteWanPresences = MutableStateFlow<Map<String, RelayHostPresence>>(emptyMap())
+    val remoteWanPresences: StateFlow<Map<String, RelayHostPresence>> = _remoteWanPresences.asStateFlow()
+
+    private val _remoteRelayTestResult = MutableStateFlow<String?>(null)
+    val remoteRelayTestResult: StateFlow<String?> = _remoteRelayTestResult.asStateFlow()
+
+    private val _remoteTestingRelay = MutableStateFlow(false)
+    val remoteTestingRelay: StateFlow<Boolean> = _remoteTestingRelay.asStateFlow()
 
     init {
         VpnBridge.bind(app)
@@ -120,10 +152,21 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            delay(1200)
+            if (_appState.value.autoCheckAppUpdates && !autoCheckedUpdateOnce) {
+                autoCheckedUpdateOnce = true
+                checkForUpdates(manual = false)
+            }
+        }
+
+        viewModelScope.launch {
             VpnBridge.vpnStatus.collect { status ->
-                if (status == VpnStatus.CONNECTED && _appState.value.autoCheckAppUpdates && !autoCheckedUpdateOnce) {
+                if (status == VpnStatus.CONNECTED &&
+                    _appState.value.autoCheckAppUpdates &&
+                    _updateResult.value?.success != true
+                ) {
+                    delay(2000)
                     autoCheckedUpdateOnce = true
-                    delay(2500)
                     checkForUpdates(manual = false)
                 }
             }
@@ -706,13 +749,19 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearUpdateDownloadError() {
+        _updateDownloadError.value = null
+    }
+
     fun dismissUpdateDialog() {
         _updateResult.value = null
         _updateProgress.value = null
+        _updateDownloadError.value = null
     }
 
     fun downloadUpdateApk(release: AppReleaseInfo, onDownloaded: (File) -> Unit) {
         viewModelScope.launch {
+            _updateDownloadError.value = null
             try {
                 _updateProgress.value = 0L to release.assetSizeBytes
                 val apkFile = AppUpdaterService.downloadApk(
@@ -724,14 +773,145 @@ class GlintViewModel(application: Application) : AndroidViewModel(application) {
                     _updateProgress.value = downloaded to total
                 }
                 _updateProgress.value = null
+                _updateDownloadError.value = null
                 onDownloaded(apkFile)
             } catch (e: Exception) {
                 _updateProgress.value = null
-                VpnBridge.appendLocalLog(GlintLogLevel.ERROR, "Updater", e.message ?: "下载失败")
-                _bannerMessage.value = "下载更新失败: ${e.message}"
+                val msg = e.message?.takeIf { it.isNotBlank() } ?: "无法连接 GitHub，可选择代理节点后再试"
+                _updateDownloadError.value = msg
+                VpnBridge.appendLocalLog(GlintLogLevel.ERROR, "Updater", msg)
             }
         }
     }
 
     fun shareLinkForNode(node: NodeProfile): String? = ShareLinkParser.toShareLink(node)
+
+    fun refreshLanHosts() {
+        viewModelScope.launch {
+            lanDiscoveryClient.scanNow()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            queryPairedHostsWanPresence()
+        }
+    }
+
+    private fun queryPairedHostsWanPresence() {
+        val paired = remoteTrustStore.hosts.value
+        if (paired.isEmpty()) return
+        val globalRelay = remoteTrustStore.getRelaySettings()
+        val grouped = linkedMapOf<Pair<String, String>, MutableList<String>>()
+        for (h in paired) {
+            val srv = h.relayServer?.trim()?.takeIf { it.isNotEmpty() }
+                ?: globalRelay.serverAddress.trim().takeIf { globalRelay.enabled && it.isNotEmpty() }
+                ?: continue
+            val tok = h.relayToken?.trim()?.takeIf { it.isNotEmpty() }
+                ?: globalRelay.accessToken.trim().takeIf { globalRelay.enabled && it.isNotEmpty() }
+                ?: continue
+            grouped.getOrPut(srv to tok) { mutableListOf() }.add(h.hostId)
+        }
+        val nextMap = mutableMapOf<String, RelayHostPresence>()
+        for ((cred, hostIds) in grouped) {
+            runCatching {
+                val res = RelaySignalingClient.queryHosts(
+                    serverAddress = cred.first,
+                    accessToken = cred.second,
+                    clientId = remoteKeyStore.deviceId,
+                    hostIds = hostIds
+                )
+                if (res.ok) {
+                    res.hosts.forEach { p -> nextMap[p.hostId.lowercase()] = p }
+                }
+            }
+        }
+        if (nextMap.isNotEmpty()) {
+            _remoteWanPresences.value = nextMap
+        }
+    }
+
+    fun saveRemoteRelaySettings(settings: RelaySettings) {
+        remoteTrustStore.saveRelaySettings(settings)
+        _bannerMessage.value = if (settings.enabled) {
+            "已保存跨网中继服务器配置"
+        } else {
+            "已关闭全局默认中继服务器"
+        }
+        refreshLanHosts()
+    }
+
+    fun testRemoteRelayConnection(serverAddress: String, accessToken: String) {
+        val addr = serverAddress.trim()
+        val tok = accessToken.trim()
+        if (addr.isEmpty() || tok.isEmpty()) {
+            _remoteRelayTestResult.value = "请填写中继服务器地址和访问密钥"
+            return
+        }
+        if (_remoteTestingRelay.value) return
+        _remoteTestingRelay.value = true
+        _remoteRelayTestResult.value = "正在测试 $addr ..."
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val resultText = runCatching {
+                val hostIds = remoteTrustStore.hosts.value.map { it.hostId }
+                val res = RelaySignalingClient.queryHosts(
+                    serverAddress = addr,
+                    accessToken = tok,
+                    clientId = remoteKeyStore.deviceId,
+                    hostIds = hostIds
+                )
+                if (!res.ok) {
+                    "中继返回失败: ${res.message ?: "认证拒绝"}"
+                } else {
+                    val onlineCount = res.hosts.count { it.online }
+                    val udp = RelaySignalingClient.probeUdpEndpoint(addr)
+                    val udpMsg = if (udp != null) "UDP可用($udp)" else "仅TCP中继"
+                    "连接成功 (${res.serverVersion}) · 观测IP ${res.observedIp} · $udpMsg · 在线主机 $onlineCount 台"
+                }
+            }.getOrElse { err ->
+                "中继连接失败: ${err.message}"
+            }
+            _remoteRelayTestResult.value = resultText
+            _remoteTestingRelay.value = false
+        }
+    }
+
+    fun connectFromPairingUri(rawUri: String): Boolean {
+        val parsed = RemotePairingOffer.parseUri(rawUri)
+        if (parsed.isFailure) {
+            _bannerMessage.value = parsed.exceptionOrNull()?.message ?: "配对码格式无效"
+            return false
+        }
+        remoteSessionClient.connectWithPairingOffer(parsed.getOrThrow())
+        return true
+    }
+
+    fun connectToPairedHost(host: PairedHostRecord, preferredIps: List<String> = emptyList()) {
+        remoteSessionClient.connectToPairedHost(host, preferredIps)
+    }
+
+    fun updatePairedHostEndpoint(hostId: String, primaryIp: String, port: Int) {
+        remoteTrustStore.updateHostEndpoint(hostId, primaryIp, port)
+        _bannerMessage.value = "已更新直连地址 $primaryIp:$port"
+    }
+
+    fun removePairedHost(hostId: String) {
+        remoteTrustStore.removeHost(hostId)
+        if (remoteSessionClient.uiState.value.hostId.equals(hostId, ignoreCase = true)) {
+            remoteSessionClient.disconnect()
+        }
+        _bannerMessage.value = "已撤销电脑配对信任"
+    }
+
+    fun disconnectRemoteSession() {
+        remoteSessionClient.disconnect()
+    }
+
+    fun syncRemoteClipboardNow() {
+        val sent = remoteSessionClient.sendCurrentClipboardNow()
+        _bannerMessage.value = if (sent) "已推送当前手机剪贴板至电脑" else "手机剪贴板为空或超出 512KB 上限"
+    }
+
+    override fun onCleared() {
+        remoteSessionClient.release()
+        super.onCleared()
+    }
 }

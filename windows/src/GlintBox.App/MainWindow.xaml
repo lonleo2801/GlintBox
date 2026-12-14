@@ -110,6 +110,17 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <TextBlock Text="互联与远控" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="10,10,0,6" />
+                        <RadioButton x:Name="NavRemoteDesktop" Style="{StaticResource SidebarNavButtonStyle}"
+                                     Tag="RemoteDesktop" Click="OnNavItemClick">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource GlintNavIconBadge}" Background="{DynamicResource InfoTintBrush}" BorderBrush="{DynamicResource InfoBorderBrush}">
+                                    <ui:SymbolIcon Symbol="Desktop24" FontSize="14.5" Foreground="{DynamicResource InfoBrush}" />
+                                </Border>
+                                <TextBlock Text="远程桌面" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <TextBlock Text="监控与工具" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="10,10,0,6" />
                         <RadioButton x:Name="NavConnections" Style="{StaticResource SidebarNavButtonStyle}"
                                      Tag="Connections" Click="OnNavItemClick">

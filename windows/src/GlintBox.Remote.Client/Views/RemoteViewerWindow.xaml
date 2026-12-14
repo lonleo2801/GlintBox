@@ -1,0 +1,135 @@
+<Window x:Class="GlintBox.Remote.Client.Views.RemoteViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GlintBox 远程桌面控制"
+        Width="1280"
+        Height="780"
+        MinWidth="820"
+        MinHeight="500"
+        Background="#070A13"
+        Foreground="#EEF2FF"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        PreviewKeyUp="OnWindowPreviewKeyUp"
+        Activated="OnWindowActivated"
+        Deactivated="OnWindowDeactivated"
+        Closing="OnWindowClosing">
+    <Grid x:Name="RootGrid" Background="#070A13" Focusable="True" InputMethod.IsInputMethodEnabled="False">
+        <!-- Video Viewport -->
+        <Grid x:Name="VideoStage"
+              Background="Black"
+              MouseMove="OnVideoMouseMove"
+              MouseDown="OnVideoMouseDown"
+              MouseUp="OnVideoMouseUp"
+              MouseWheel="OnVideoMouseWheel"
+              LostMouseCapture="OnVideoLostMouseCapture">
+            <Image x:Name="VideoImage"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+        </Grid>
+
+        <!-- Invisible Top Edge Trigger Zone for Auto-Hide HUD -->
+        <Border VerticalAlignment="Top"
+                Height="14"
+                Background="#01000000"
+                Panel.ZIndex="10"
+                MouseEnter="OnHudHotzoneMouseEnter" />
+
+        <!-- Top Hover Auto-Hide Floating Control Bar -->
+        <Border x:Name="HudBar"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="12,10,12,0"
+                Padding="12,7"
+                CornerRadius="12"
+                Background="#E60F172A"
+                BorderBrush="#4464748B"
+                BorderThickness="1"
+                Panel.ZIndex="20"
+                MouseEnter="OnHudBarMouseEnter"
+                MouseLeave="OnHudBarMouseLeave">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock x:Name="HudHostTitle" Text="Windows 电脑" FontWeight="SemiBold" FontSize="12.5" Foreground="#FFFFFF" />
+                    <TextBlock x:Name="HudMetricsText" Text="连接中..." FontSize="11" Foreground="#94A3B8" />
+                </StackPanel>
+
+                <ComboBox x:Name="TargetCombo"
+                          Width="150"
+                          Margin="0,0,8,0"
+                          DisplayMemberPath="Title"
+                          SelectionChanged="OnTargetSelectionChanged"
+                          DropDownOpened="OnHudDropdownOpened"
+                          DropDownClosed="OnHudDropdownClosed" />
+
+                <ComboBox x:Name="QualityCombo"
+                          Width="130"
+                          Margin="0,0,8,0"
+                          SelectionChanged="OnQualitySelectionChanged"
+                          DropDownOpened="OnHudDropdownOpened"
+                          DropDownClosed="OnHudDropdownClosed">
+                    <ComboBoxItem Content="原画 60fps" Tag="0|60|20000" />
+                    <ComboBoxItem Content="1080p 60fps" Tag="1920|60|14000" />
+                    <ComboBoxItem Content="1080p 30fps" Tag="1920|30|8000" />
+                    <ComboBoxItem Content="720p 30fps" Tag="1280|30|4000" />
+                </ComboBox>
+
+                <Button x:Name="PrivacyBtn" Content="隐私黑屏" Margin="0,0,6,0" Padding="10,4"
+                        Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1"
+                        Click="OnTogglePrivacyClick" />
+
+                <Button x:Name="MuteBtn" Content="声音开" Margin="0,0,6,0" Padding="10,4"
+                        Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1"
+                        Click="OnToggleMuteClick" />
+
+                <Button x:Name="SystemKeysBtn" Content="系统键透传: 关" Margin="0,0,6,0" Padding="10,4"
+                        ToolTip="开启后转发 Alt+Tab 与 Win 键到对方电脑（Ctrl+Alt+Shift+Q 可紧急释放）"
+                        Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1"
+                        Click="OnToggleSystemKeysClick" />
+
+                <Button x:Name="TaskMgrBtn" Content="Ctrl+Shift+Esc" Margin="0,0,6,0" Padding="10,4"
+                        Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1"
+                        Click="OnSendCtrlShiftEscClick" />
+
+                <Button x:Name="FullscreenBtn" Content="全屏 (F11)" Margin="0,0,8,0" Padding="10,4"
+                        Background="#334155" Foreground="#FFFFFF" BorderBrush="#64748B" BorderThickness="1"
+                        Click="OnToggleFullscreenClick" />
+
+                <Button Content="断开" Padding="12,4"
+                        Background="#E11D48" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold"
+                        Click="OnDisconnectClick" />
+            </StackPanel>
+        </Border>
+
+        <!-- Secure Desktop / Lock Notice -->
+        <Border x:Name="NoticeBanner"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="0,68,0,0"
+                Padding="14,7"
+                CornerRadius="10"
+                Background="#DDE11D48"
+                Visibility="Collapsed"
+                Panel.ZIndex="15">
+            <TextBlock x:Name="NoticeBannerText" Text="" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF" />
+        </Border>
+
+        <!-- Connecting / Error Status Overlay -->
+        <Border x:Name="StateOverlay"
+                Background="#CC070A13"
+                Panel.ZIndex="30"
+                Visibility="Visible">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440">
+                <TextBlock x:Name="OverlayTitle" Text="正在连接对方电脑..." FontSize="18" FontWeight="SemiBold"
+                           Foreground="#FFFFFF" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                <TextBlock x:Name="OverlayDetail" Text="正在验证 ECDSA P-256 双向证书指纹..." FontSize="13"
+                           Foreground="#94A3B8" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16" />
+                <Button x:Name="OverlayCloseBtn" Content="关闭窗口" Padding="16,7"
+                        Background="#334155" Foreground="#FFFFFF" BorderThickness="0"
+                        HorizontalAlignment="Center" Click="OnDisconnectClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

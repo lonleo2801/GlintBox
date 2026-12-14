@@ -13,25 +13,36 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,16 +55,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.glintbox.android.core.storage.BackupService
 import com.glintbox.android.core.util.FormatUtils
 import com.glintbox.android.model.BackupImportMode
 import com.glintbox.android.model.VpnStatus
+import com.glintbox.android.remote.ui.RemoteDevicesScreen
+import com.glintbox.android.remote.ui.RemoteViewerScreen
 import com.glintbox.android.service.VpnBridge
 import com.glintbox.android.ui.GlintViewModel
 import com.glintbox.android.ui.screens.ConnectionsScreen
@@ -72,6 +90,7 @@ private enum class MainTab(val label: String) {
     DASHBOARD("仪表盘"),
     NODES("节点"),
     ROUTING("分流"),
+    REMOTE("远控"),
     SETTINGS("设置")
 }
 
@@ -81,7 +100,8 @@ private enum class SubRoute {
     PER_APP_PROXY,
     DNS_SETTINGS,
     CONNECTIONS,
-    LOGS
+    LOGS,
+    REMOTE_VIEWER
 }
 
 class MainActivity : ComponentActivity() {
@@ -113,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val bannerMessage by viewModel.bannerMessage.collectAsState()
             val updateResult by viewModel.updateResult.collectAsState()
             val updateProgress by viewModel.updateProgress.collectAsState()
+            val updateDownloadError by viewModel.updateDownloadError.collectAsState()
 
             GlintBoxTheme(
                 themePreference = state.themePreference,
@@ -134,6 +155,7 @@ class MainActivity : ComponentActivity() {
                     bannerMessage = bannerMessage,
                     updateResult = updateResult,
                     updateProgress = updateProgress,
+                    updateDownloadError = updateDownloadError,
                     initialBackupJson = incomingJson,
                     autoConnectRequested = autoConnectRequested
                 )
@@ -166,17 +188,35 @@ private fun GlintMainScreen(
     bannerMessage: String?,
     updateResult: com.glintbox.android.core.runtime.AppUpdateCheckResult?,
     updateProgress: Pair<Long, Long>?,
+    updateDownloadError: String?,
     initialBackupJson: String?,
     autoConnectRequested: Boolean
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val remotePairedHosts by viewModel.remotePairedHosts.collectAsState()
+    val remoteRelaySettings by viewModel.remoteRelaySettings.collectAsState()
+    val remoteDiscoveredHosts by viewModel.remoteDiscoveredHosts.collectAsState()
+    val remoteWanPresences by viewModel.remoteWanPresences.collectAsState()
+    val remoteScanning by viewModel.remoteScanning.collectAsState()
+    val remoteRelayTestResult by viewModel.remoteRelayTestResult.collectAsState()
+    val remoteTestingRelay by viewModel.remoteTestingRelay.collectAsState()
+    val remoteSessionState by viewModel.remoteSessionState.collectAsState()
     var activeTab by remember { mutableStateOf(MainTab.DASHBOARD) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
     var pendingBackupJsonToImport by remember { mutableStateOf(initialBackupJson) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var autoPromptedUpdateTag by remember { mutableStateOf<String?>(null) }
     var askedNotificationPermission by remember { mutableStateOf(false) }
+
+    LaunchedEffect(updateResult) {
+        val rel = updateResult?.release
+        if (updateResult?.hasUpdate == true && rel != null && autoPromptedUpdateTag != rel.tagName) {
+            autoPromptedUpdateTag = rel.tagName
+            showUpdateDialog = true
+        }
+    }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -265,6 +305,9 @@ private fun GlintMainScreen(
     }
 
     BackHandler(enabled = subRoute != SubRoute.NONE) {
+        if (subRoute == SubRoute.REMOTE_VIEWER) {
+            viewModel.disconnectRemoteSession()
+        }
         subRoute = SubRoute.NONE
     }
 
@@ -273,8 +316,48 @@ private fun GlintMainScreen(
             QrScannerScreen(
                 onBack = { subRoute = SubRoute.NONE },
                 onResult = { scanned ->
+                    val trimmed = scanned.trim()
+                    if (trimmed.startsWith("glintbox-rd://", ignoreCase = true)) {
+                        activeTab = MainTab.REMOTE
+                        if (viewModel.connectFromPairingUri(trimmed)) {
+                            subRoute = SubRoute.REMOTE_VIEWER
+                        } else {
+                            subRoute = SubRoute.NONE
+                        }
+                    } else {
+                        subRoute = SubRoute.NONE
+                        viewModel.importInput(scanned)
+                    }
+                }
+            )
+        }
+
+        SubRoute.REMOTE_VIEWER -> {
+            val session = viewModel.remoteSessionClient
+            RemoteViewerScreen(
+                uiState = remoteSessionState,
+                onAttachSurface = { session.attachSurface(it) },
+                onDetachSurface = { session.detachSurface(it) },
+                onRequestKeyframe = { session.requestKeyframe() },
+                onSendMouseRel = { dx, dy -> session.sendMouseRel(dx, dy) },
+                onSendMouseAbs = { nx, ny -> session.sendMouseAbs(nx, ny) },
+                onSendMouseClickAbs = { nx, ny, btn -> session.sendMouseClickAbs(nx, ny, btn) },
+                onSendMouseButton = { action, btn -> session.sendMouseButton(action, btn) },
+                onSendMouseClick = { btn -> session.sendMouseClick(btn) },
+                onSendMouseWheel = { delta -> session.sendMouseWheel(delta) },
+                onSendKeyDown = { vk -> session.sendKeyDown(vk) },
+                onSendKeyUp = { vk -> session.sendKeyUp(vk) },
+                onSendKeyTap = { vk, mods -> session.sendKeyTap(vk, mods) },
+                onSendReleaseAll = { session.sendReleaseAll() },
+                onSendText = { txt -> session.sendText(txt) },
+                onSyncClipboardNow = { viewModel.syncRemoteClipboardNow() },
+                onTogglePrivacyCurtain = { enabled -> session.setPrivacyCurtain(enabled) },
+                onToggleAudioMuted = { muted -> session.setAudioMuted(muted) },
+                onSelectTarget = { targetId -> session.selectTarget(targetId) },
+                onSetQuality = { maxW, fps, bitrate -> session.setQuality(maxW, fps, bitrate) },
+                onDisconnectAndBack = {
+                    viewModel.disconnectRemoteSession()
                     subRoute = SubRoute.NONE
-                    viewModel.importInput(scanned)
                 }
             )
         }
@@ -341,8 +424,14 @@ private fun GlintMainScreen(
                         NavigationBarItem(
                             selected = activeTab == MainTab.ROUTING,
                             onClick = { activeTab = MainTab.ROUTING },
-                            icon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
+                            icon = { Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null) },
                             label = { Text(MainTab.ROUTING.label) }
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == MainTab.REMOTE,
+                            onClick = { activeTab = MainTab.REMOTE },
+                            icon = { Icon(Icons.Default.DesktopWindows, contentDescription = null) },
+                            label = { Text(MainTab.REMOTE.label) }
                         )
                         NavigationBarItem(
                             selected = activeTab == MainTab.SETTINGS,
@@ -394,6 +483,8 @@ private fun GlintMainScreen(
 
                         MainTab.ROUTING -> RoutingScreen(
                             state = state,
+                            installedApps = installedApps,
+                            onLoadApps = { viewModel.loadInstalledApps() },
                             isBusy = isBusy,
                             onSelectRoutingMode = { viewModel.setRoutingMode(it) },
                             onOpenPerAppProxy = { subRoute = SubRoute.PER_APP_PROXY },
@@ -403,6 +494,39 @@ private fun GlintMainScreen(
                             onDeleteRule = { viewModel.deleteCustomRule(it) },
                             onSimulateRule = { viewModel.simulateRule(it) },
                             onUpdateRuleSets = { viewModel.updateRuleSets() }
+                        )
+
+                        MainTab.REMOTE -> RemoteDevicesScreen(
+                            pairedHosts = remotePairedHosts,
+                            discoveredHosts = remoteDiscoveredHosts,
+                            wanPresences = remoteWanPresences,
+                            relaySettings = remoteRelaySettings,
+                            relayTestResult = remoteRelayTestResult,
+                            isTestingRelay = remoteTestingRelay,
+                            isScanning = remoteScanning,
+                            onRefreshLan = { viewModel.refreshLanHosts() },
+                            onOpenQrScanner = { subRoute = SubRoute.QR_SCANNER },
+                            onConnectPairingUri = { uri ->
+                                if (viewModel.connectFromPairingUri(uri)) {
+                                    subRoute = SubRoute.REMOTE_VIEWER
+                                }
+                            },
+                            onConnectPairedHost = { host, preferredIps ->
+                                viewModel.connectToPairedHost(host, preferredIps)
+                                subRoute = SubRoute.REMOTE_VIEWER
+                            },
+                            onUpdatePairedHostEndpoint = { hostId, ip, port ->
+                                viewModel.updatePairedHostEndpoint(hostId, ip, port)
+                            },
+                            onRemovePairedHost = { hostId ->
+                                viewModel.removePairedHost(hostId)
+                            },
+                            onSaveRelaySettings = { settings ->
+                                viewModel.saveRemoteRelaySettings(settings)
+                            },
+                            onTestRelayConnection = { addr, tok ->
+                                viewModel.testRemoteRelayConnection(addr, tok)
+                            }
                         )
 
                         MainTab.SETTINGS -> SettingsScreen(
@@ -474,8 +598,44 @@ private fun GlintMainScreen(
 
     val rel = updateResult?.release
     if (showUpdateDialog && rel != null && updateResult?.hasUpdate == true) {
+        var showNodePicker by remember(rel.tagName) { mutableStateOf(false) }
+        var chosenNodeId by remember(state.activeNodeId, state.nodes) {
+            mutableStateOf(state.activeNodeId ?: state.nodes.firstOrNull()?.id)
+        }
+        var pendingDownloadAfterConnect by remember(rel.tagName) { mutableStateOf(false) }
+        var sawVpnStarting by remember(rel.tagName) { mutableStateOf(false) }
+
+        LaunchedEffect(updateDownloadError) {
+            if (!updateDownloadError.isNullOrBlank()) {
+                showNodePicker = true
+            }
+        }
+
+        LaunchedEffect(vpnStatus, pendingDownloadAfterConnect) {
+            if (!pendingDownloadAfterConnect) return@LaunchedEffect
+            if (vpnStatus == VpnStatus.STARTING || vpnStatus == VpnStatus.RECONNECTING) {
+                sawVpnStarting = true
+            } else if (vpnStatus == VpnStatus.CONNECTED) {
+                delay(800)
+                pendingDownloadAfterConnect = false
+                sawVpnStarting = false
+                viewModel.downloadUpdateApk(rel) { apkFile ->
+                    showUpdateDialog = false
+                    installApkFile(apkFile)
+                }
+            } else if (sawVpnStarting && vpnStatus == VpnStatus.DISCONNECTED) {
+                pendingDownloadAfterConnect = false
+                sawVpnStarting = false
+            }
+        }
+
         AlertDialog(
-            onDismissRequest = { if (updateProgress == null) showUpdateDialog = false },
+            onDismissRequest = {
+                if (updateProgress == null && !pendingDownloadAfterConnect) {
+                    showUpdateDialog = false
+                    viewModel.clearUpdateDownloadError()
+                }
+            },
             title = { Text("发现新版本 ${rel.tagName}") },
             text = {
                 Column(
@@ -490,6 +650,26 @@ private fun GlintMainScreen(
                         rel.releaseNotes.ifBlank { "该版本暂无安卓端功能变更。" },
                         style = MaterialTheme.typography.bodySmall
                     )
+
+                    updateDownloadError?.let { errText ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "下载失败（可能是 GitHub 连接受阻）：$errText",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (pendingDownloadAfterConnect) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("正在连接所选代理节点，连通后将自动下载...", style = MaterialTheme.typography.labelSmall)
+                    }
+
                     updateProgress?.let { (dl, total) ->
                         if (total > 0) {
                             LinearProgressIndicator(
@@ -501,11 +681,110 @@ private fun GlintMainScreen(
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                     }
+
+                    if (updateProgress == null && !pendingDownloadAfterConnect) {
+                        TextButton(
+                            onClick = { showNodePicker = !showNodePicker },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (showNodePicker) {
+                                    "收起节点选择 ▲"
+                                } else {
+                                    "连不上 GitHub？选择代理节点连接后下载 ▼"
+                                }
+                            )
+                        }
+                    }
+
+                    if (showNodePicker && updateProgress == null && !pendingDownloadAfterConnect) {
+                        if (state.nodes.isEmpty()) {
+                            Text(
+                                "暂无可用代理节点，请先前往「节点」页导入节点后再下载。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                state.nodes.forEach { node ->
+                                    val selected = node.id == chosenNodeId
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { chosenNodeId = node.id }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = selected,
+                                            onClick = { chosenNodeId = node.id }
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = node.name,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val latText = node.lastLatencyMs?.let { if (it > 0) " · ${it}ms" else "" }.orEmpty()
+                                            Text(
+                                                text = "${node.protocol.displayName}$latText",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val targetId = chosenNodeId
+                            if (targetId != null) {
+                                val alreadyConnectedSame = vpnStatus == VpnStatus.CONNECTED && state.activeNodeId == targetId
+                                FilledTonalButton(
+                                    onClick = {
+                                        viewModel.clearUpdateDownloadError()
+                                        if (alreadyConnectedSame) {
+                                            viewModel.downloadUpdateApk(rel) { apkFile ->
+                                                showUpdateDialog = false
+                                                installApkFile(apkFile)
+                                            }
+                                        } else {
+                                            viewModel.selectNode(targetId)
+                                            sawVpnStarting = false
+                                            pendingDownloadAfterConnect = true
+                                            if (!viewModel.isVpnRunning()) {
+                                                requestStartOrToggleVpn()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (alreadyConnectedSame) {
+                                            "使用当前节点重试下载"
+                                        } else if (viewModel.isVpnRunning()) {
+                                            "切换到该节点并下载"
+                                        } else {
+                                            "连接所选节点并下载"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = updateProgress == null && !rel.downloadUrl.isNullOrBlank(),
+                    enabled = updateProgress == null && !pendingDownloadAfterConnect && !rel.downloadUrl.isNullOrBlank(),
                     onClick = {
                         viewModel.downloadUpdateApk(rel) { apkFile ->
                             showUpdateDialog = false
@@ -516,8 +795,11 @@ private fun GlintMainScreen(
             },
             dismissButton = {
                 TextButton(
-                    enabled = updateProgress == null,
-                    onClick = { showUpdateDialog = false }
+                    enabled = updateProgress == null && !pendingDownloadAfterConnect,
+                    onClick = {
+                        showUpdateDialog = false
+                        viewModel.clearUpdateDownloadError()
+                    }
                 ) { Text("稍后再说") }
             }
         )

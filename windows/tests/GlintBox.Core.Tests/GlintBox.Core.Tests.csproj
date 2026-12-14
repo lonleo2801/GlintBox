@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net9.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -12,6 +13,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GlintBox.Core\GlintBox.Core.csproj" />
+    <ProjectReference Include="..\..\src\GlintBox.Remote.Core\GlintBox.Remote.Core.csproj" />
+    <ProjectReference Include="..\..\src\GlintBox.Remote.Client\GlintBox.Remote.Client.csproj" />
+    <ProjectReference Include="..\..\..\relay-server\GlintBox.RelayServer\GlintBox.RelayServer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="System.IO" />
     <Using Include="Xunit" />
   </ItemGroup>
 

@@ -34,6 +34,7 @@ public partial class DnsViewModel : ObservableObject
     [ObservableProperty] private string _forceRemoteDnsDomainsText = string.Empty;
     [ObservableProperty] private string _ipv6Strategy = "prefer_ipv4";
     [ObservableProperty] private bool _enableSniff;
+    [ObservableProperty] private bool _blockProxyQuic = true;
     [ObservableProperty] private string _staticHostsText = string.Empty;
     [ObservableProperty] private string _statusMessage = string.Empty;
 
@@ -95,6 +96,7 @@ public partial class DnsViewModel : ObservableObject
             ForceRemoteDnsDomainsText = string.Join(Environment.NewLine, dns.ForceRemoteDnsDomains);
             Ipv6Strategy = dns.Ipv6Strategy;
             EnableSniff = dns.EnableSniff;
+            BlockProxyQuic = dns.BlockProxyQuic;
             StaticHostsText = string.Join(Environment.NewLine, dns.StaticHosts.Select(kv => $"{kv.Key}={kv.Value}"));
         }
         finally
@@ -107,6 +109,7 @@ public partial class DnsViewModel : ObservableObject
     private void ApplyDnsPreset(string presetKey)
     {
         DnsEnabled = true;
+        BlockProxyQuic = true;
         switch (presetKey)
         {
             case "privacy":
@@ -196,6 +199,7 @@ public partial class DnsViewModel : ObservableObject
 
         dns.Ipv6Strategy = Ipv6Strategy;
         dns.EnableSniff = EnableSniff;
+        dns.BlockProxyQuic = BlockProxyQuic;
 
         dns.StaticHosts.Clear();
         foreach (var line in StaticHostsText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))

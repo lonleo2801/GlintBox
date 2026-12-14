@@ -92,6 +92,7 @@ data class DnsOverrideConfig(
     val forceRemoteDnsDomains: List<String> = emptyList(),
     val ipv6Strategy: String = "prefer_ipv4",
     val enableSniff: Boolean = true,
+    val blockProxyQuic: Boolean = true,
     val staticHosts: Map<String, String> = emptyMap()
 )
 

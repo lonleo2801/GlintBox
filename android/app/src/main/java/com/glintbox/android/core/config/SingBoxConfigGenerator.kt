@@ -37,6 +37,17 @@ object SingBoxConfigGenerator {
         isLenient = true
         allowTrailingComma = true
     }
+    private val googleProxyOverrideDomains = listOf(
+        "gstatic.com",
+        "googleapis.com",
+        "google.com",
+        "googleusercontent.com",
+        "ggpht.com",
+        "gvt1.com",
+        "gvt2.com",
+        "recaptcha.net",
+        "ampproject.org"
+    )
 
     fun generate(state: AppState, options: ConfigGenerationOptions): String {
         if (state.profileMode == ConfigProfileMode.RAW_JSON && !state.activeRawProfileId.isNullOrBlank()) {
@@ -379,6 +390,7 @@ object SingBoxConfigGenerator {
         val hasAnthropicRs = fileExistsIn(options.ruleSetsDirectory, "geosite-anthropic.srs")
         val domesticSubnet = dnsCfg.clientSubnet?.trim()?.takeIf { it.isNotEmpty() }
         val isIpv4Only = dnsCfg.ipv6Strategy.equals("ipv4_only", ignoreCase = true)
+        val tunHasIpv6 = dnsCfg.ipv6Strategy in setOf("prefer_ipv6", "ipv6_only", "as_is")
 
         if (hasPrivateRs) {
             rules.add(
@@ -399,20 +411,21 @@ object SingBoxConfigGenerator {
         val forceRemote = if (dnsCfg.enabled) normalizeDomainList(dnsCfg.forceRemoteDnsDomains) else emptyList()
 
         if (useFakeIp) {
-            val globalFakeIpTypes = if (isIpv4Only) listOf("A") else listOf("A", "AAAA")
+            val suppressFakeIpIpv6 = isIpv4Only || !tunHasIpv6
+            val globalFakeIpTypes = if (suppressFakeIpIpv6) listOf("A") else listOf("A", "AAAA")
+            val globalSuppressTypes = if (suppressFakeIpIpv6) listOf("AAAA", "HTTPS", "SVCB") else listOf("HTTPS", "SVCB")
             appendDomesticSuffixRule(rules, forceDomestic, domesticTag, domesticSubnet)
             appendDomesticSuffixRule(rules, normalizeDomainList(dnsCfg.fakeIpExcludeDomains), domesticTag, domesticSubnet)
 
             if (includeClaudeDns) {
-                val claudeIpv4Only = state.claudePreset.forceIpv4 || isIpv4Only
+                val claudeIpv4Only = state.claudePreset.forceIpv4 || suppressFakeIpIpv6
                 val claudeFakeIpTypes = if (claudeIpv4Only) listOf("A") else listOf("A", "AAAA")
+                val claudeSuppressTypes = if (claudeIpv4Only) listOf("AAAA", "HTTPS", "SVCB") else listOf("HTTPS", "SVCB")
 
-                if (claudeIpv4Only) {
-                    appendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains) { m ->
-                        m["query_type"] = toJsonStringArray(listOf("AAAA"))
-                        m["action"] = JsonPrimitive("predefined")
-                        m["rcode"] = JsonPrimitive("NOERROR")
-                    }
+                appendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains) { m ->
+                    m["query_type"] = toJsonStringArray(claudeSuppressTypes)
+                    m["action"] = JsonPrimitive("predefined")
+                    m["rcode"] = JsonPrimitive("NOERROR")
                 }
                 appendClaudeDnsMatcherRules(rules, hasAnthropicRs, exactClaudeDomains, effectiveClaudeDomains) { m ->
                     m["query_type"] = toJsonStringArray(claudeFakeIpTypes)
@@ -424,6 +437,14 @@ object SingBoxConfigGenerator {
             }
 
             if (forceRemote.isNotEmpty()) {
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(forceRemote),
+                        "query_type" to toJsonStringArray(globalSuppressTypes),
+                        "action" to JsonPrimitive("predefined"),
+                        "rcode" to JsonPrimitive("NOERROR")
+                    )
+                )
                 rules.add(
                     jsonObj(
                         "domain_suffix" to toJsonStringArray(forceRemote),
@@ -439,6 +460,30 @@ object SingBoxConfigGenerator {
                 )
             }
 
+            if (state.routingMode == RoutingMode.RULE && proxyAvailable) {
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
+                        "query_type" to toJsonStringArray(globalSuppressTypes),
+                        "action" to JsonPrimitive("predefined"),
+                        "rcode" to JsonPrimitive("NOERROR")
+                    )
+                )
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
+                        "query_type" to toJsonStringArray(globalFakeIpTypes),
+                        "server" to JsonPrimitive("dns-fakeip")
+                    )
+                )
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
+                        "server" to JsonPrimitive(remoteTag)
+                    )
+                )
+            }
+
             if (state.routingMode == RoutingMode.RULE && hasCnRs) {
                 val cnMap = linkedMapOf<String, JsonElement>(
                     "rule_set" to JsonArray(listOf(JsonPrimitive("geosite-cn"))),
@@ -448,28 +493,19 @@ object SingBoxConfigGenerator {
                 rules.add(JsonObject(cnMap))
             }
 
-            if (isIpv4Only) {
-                rules.add(
-                    jsonObj(
-                        "query_type" to JsonArray(listOf(JsonPrimitive("AAAA"))),
-                        "action" to JsonPrimitive("predefined"),
-                        "rcode" to JsonPrimitive("NOERROR")
-                    )
+            rules.add(
+                jsonObj(
+                    "query_type" to toJsonStringArray(globalSuppressTypes),
+                    "action" to JsonPrimitive("predefined"),
+                    "rcode" to JsonPrimitive("NOERROR")
                 )
-                rules.add(
-                    jsonObj(
-                        "query_type" to JsonArray(listOf(JsonPrimitive("A"))),
-                        "server" to JsonPrimitive("dns-fakeip")
-                    )
+            )
+            rules.add(
+                jsonObj(
+                    "query_type" to toJsonStringArray(globalFakeIpTypes),
+                    "server" to JsonPrimitive("dns-fakeip")
                 )
-            } else {
-                rules.add(
-                    jsonObj(
-                        "query_type" to JsonArray(listOf(JsonPrimitive("A"), JsonPrimitive("AAAA"))),
-                        "server" to JsonPrimitive("dns-fakeip")
-                    )
-                )
-            }
+            )
         } else {
             if (includeClaudeDns) {
                 if (state.claudePreset.forceIpv4) {
@@ -490,6 +526,15 @@ object SingBoxConfigGenerator {
                 rules.add(
                     jsonObj(
                         "domain_suffix" to toJsonStringArray(forceRemote),
+                        "server" to JsonPrimitive(remoteTag)
+                    )
+                )
+            }
+
+            if (state.routingMode == RoutingMode.RULE && proxyAvailable) {
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
                         "server" to JsonPrimitive(remoteTag)
                     )
                 )
@@ -696,19 +741,48 @@ object SingBoxConfigGenerator {
         rules.add(jsonObj("ip_is_private" to JsonPrimitive(true), "outbound" to JsonPrimitive("direct")))
         rules.add(jsonObj("clash_mode" to JsonPrimitive("direct"), "outbound" to JsonPrimitive("direct")))
 
+        val hasAnthropic = state.claudePreset.enabled &&
+            state.routingMode != RoutingMode.DIRECT &&
+            fileExistsIn(rsDir, "geosite-anthropic.srs")
+        if (hasAnthropic) ensureRuleSet("geosite-anthropic", "geosite-anthropic.srs")
+
+        if (state.claudePreset.enabled && state.routingMode != RoutingMode.DIRECT) {
+            rules.addAll(buildClaudeRejectRules(state, hasAnthropic))
+        }
+
+        if (state.dnsOverride.blockProxyQuic && state.routingMode != RoutingMode.DIRECT && activeProxyTags.isNotEmpty()) {
+            rules.add(
+                jsonObj(
+                    "protocol" to JsonPrimitive("quic"),
+                    "action" to JsonPrimitive("reject"),
+                    "method" to JsonPrimitive("default")
+                )
+            )
+        }
+
         for (cr in state.customRules.filter { it.enabled }.sortedBy { it.order }) {
             buildCustomRuleObject(cr, state, rsDir, ::ensureRuleSet)?.let { rules.add(it) }
         }
 
         if (state.claudePreset.enabled && state.routingMode != RoutingMode.DIRECT) {
-            val hasAnthropic = fileExistsIn(rsDir, "geosite-anthropic.srs")
-            if (hasAnthropic) ensureRuleSet("geosite-anthropic", "geosite-anthropic.srs")
             val claudeTarget = when {
                 activeProxyTags.isNotEmpty() -> "claude"
                 state.claudePreset.linkKillSwitch -> "__reject__"
                 else -> "direct"
             }
-            rules.addAll(buildClaudeRouteRules(state, claudeTarget, hasAnthropic))
+            rules.addAll(buildClaudeOutboundRules(state, claudeTarget, hasAnthropic))
+        }
+
+        if (state.dnsOverride.blockProxyQuic && state.routingMode != RoutingMode.DIRECT && activeProxyTags.isNotEmpty()) {
+            rules.add(
+                jsonObj(
+                    "clash_mode" to JsonPrimitive("global"),
+                    "network" to JsonPrimitive("udp"),
+                    "port" to JsonPrimitive(443),
+                    "action" to JsonPrimitive("reject"),
+                    "method" to JsonPrimitive("default")
+                )
+            )
         }
 
         rules.add(jsonObj("clash_mode" to JsonPrimitive("global"), "outbound" to JsonPrimitive("proxy")))
@@ -718,6 +792,25 @@ object SingBoxConfigGenerator {
                 ensureRuleSet("geosite-private", "geosite-private.srs")
                 rules.add(jsonObj("rule_set" to JsonArray(listOf(JsonPrimitive("geosite-private"))), "outbound" to JsonPrimitive("direct")))
             }
+            if (activeProxyTags.isNotEmpty()) {
+                if (state.dnsOverride.blockProxyQuic) {
+                    rules.add(
+                        jsonObj(
+                            "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
+                            "network" to JsonPrimitive("udp"),
+                            "port" to JsonPrimitive(443),
+                            "action" to JsonPrimitive("reject"),
+                            "method" to JsonPrimitive("default")
+                        )
+                    )
+                }
+                rules.add(
+                    jsonObj(
+                        "domain_suffix" to toJsonStringArray(googleProxyOverrideDomains),
+                        "outbound" to JsonPrimitive("proxy")
+                    )
+                )
+            }
             if (fileExistsIn(rsDir, "geosite-cn.srs")) {
                 ensureRuleSet("geosite-cn", "geosite-cn.srs")
                 rules.add(jsonObj("rule_set" to JsonArray(listOf(JsonPrimitive("geosite-cn"))), "outbound" to JsonPrimitive("direct")))
@@ -725,6 +818,16 @@ object SingBoxConfigGenerator {
             if (fileExistsIn(rsDir, "geoip-cn.srs")) {
                 ensureRuleSet("geoip-cn", "geoip-cn.srs")
                 rules.add(jsonObj("rule_set" to JsonArray(listOf(JsonPrimitive("geoip-cn"))), "outbound" to JsonPrimitive("direct")))
+            }
+            if (state.dnsOverride.blockProxyQuic && activeProxyTags.isNotEmpty()) {
+                rules.add(
+                    jsonObj(
+                        "network" to JsonPrimitive("udp"),
+                        "port" to JsonPrimitive(443),
+                        "action" to JsonPrimitive("reject"),
+                        "method" to JsonPrimitive("default")
+                    )
+                )
             }
             if (fileExistsIn(rsDir, "geosite-geolocation-!cn.srs")) {
                 ensureRuleSet("geosite-geolocation-!cn", "geosite-geolocation-!cn.srs")
@@ -744,7 +847,10 @@ object SingBoxConfigGenerator {
         return JsonObject(routeMap)
     }
 
-    private fun buildClaudeRouteRules(state: AppState, targetOutbound: String, hasAnthropicRs: Boolean): List<JsonObject> {
+    private fun buildClaudeRouteRules(state: AppState, targetOutbound: String, hasAnthropicRs: Boolean): List<JsonObject> =
+        buildClaudeRejectRules(state, hasAnthropicRs) + buildClaudeOutboundRules(state, targetOutbound, hasAnthropicRs)
+
+    private fun buildClaudeRejectRules(state: AppState, hasAnthropicRs: Boolean): List<JsonObject> {
         val list = mutableListOf<JsonObject>()
         val domains = getEffectiveClaudeDomains(state)
         val officialCidrs = ClaudePresetConfig.OfficialAnthropicIpCidrs
@@ -756,7 +862,7 @@ object SingBoxConfigGenerator {
                         "rule_set" to JsonArray(listOf(JsonPrimitive("geosite-anthropic"))),
                         "protocol" to JsonPrimitive("quic"),
                         "action" to JsonPrimitive("reject"),
-                        "method" to JsonPrimitive("drop")
+                        "method" to JsonPrimitive("default")
                     )
                 )
             }
@@ -767,7 +873,7 @@ object SingBoxConfigGenerator {
                         "network" to JsonPrimitive("udp"),
                         "port" to JsonPrimitive(443),
                         "action" to JsonPrimitive("reject"),
-                        "method" to JsonPrimitive("drop")
+                        "method" to JsonPrimitive("default")
                     )
                 )
             }
@@ -778,11 +884,33 @@ object SingBoxConfigGenerator {
                         "network" to JsonPrimitive("udp"),
                         "port" to JsonPrimitive(443),
                         "action" to JsonPrimitive("reject"),
-                        "method" to JsonPrimitive("drop")
+                        "method" to JsonPrimitive("default")
                     )
                 )
             }
         }
+
+        if (state.claudePreset.blockWebRtcStun) {
+            val procs = state.claudePreset.customProcessNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (procs.isNotEmpty()) {
+                list.add(
+                    jsonObj(
+                        "process_name" to toJsonStringArray(procs),
+                        "network" to JsonPrimitive("udp"),
+                        "port" to JsonArray(listOf(JsonPrimitive(3478), JsonPrimitive(19302))),
+                        "action" to JsonPrimitive("reject"),
+                        "method" to JsonPrimitive("default")
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun buildClaudeOutboundRules(state: AppState, targetOutbound: String, hasAnthropicRs: Boolean): List<JsonObject> {
+        val list = mutableListOf<JsonObject>()
+        val domains = getEffectiveClaudeDomains(state)
+        val officialCidrs = ClaudePresetConfig.OfficialAnthropicIpCidrs
 
         if (hasAnthropicRs) {
             list.add(withRouteAction(linkedMapOf("rule_set" to JsonArray(listOf(JsonPrimitive("geosite-anthropic")))), targetOutbound))
@@ -796,17 +924,6 @@ object SingBoxConfigGenerator {
 
         val procs = state.claudePreset.customProcessNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (procs.isNotEmpty()) {
-            if (state.claudePreset.blockWebRtcStun) {
-                list.add(
-                    jsonObj(
-                        "process_name" to toJsonStringArray(procs),
-                        "network" to JsonPrimitive("udp"),
-                        "port" to JsonArray(listOf(JsonPrimitive(3478), JsonPrimitive(19302))),
-                        "action" to JsonPrimitive("reject"),
-                        "method" to JsonPrimitive("drop")
-                    )
-                )
-            }
             list.add(withRouteAction(linkedMapOf("process_name" to toJsonStringArray(procs)), targetOutbound))
         }
         return list

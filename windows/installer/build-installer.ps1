@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.2.0",
     [switch]$SkipTests
 )
 
@@ -11,6 +11,7 @@ $publishDir = Join-Path $scriptDir 'publish\win-x64'
 $outputDir = Join-Path $scriptDir 'output'
 $issPath = Join-Path $scriptDir 'GlintBox.iss'
 $csprojPath = Join-Path $repoRoot 'src\GlintBox.App\GlintBox.App.csproj'
+$remoteHostCsprojPath = Join-Path $repoRoot 'src\GlintBox.RemoteHost\GlintBox.RemoteHost.csproj'
 $slnPath = Join-Path $repoRoot 'GlintBox.sln'
 
 $running = Get-Process GlintBox -ErrorAction SilentlyContinue
@@ -44,12 +45,26 @@ if (Test-Path $publishDir) {
     -p:Version=$Version `
     -o $publishDir
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "dotnet publish 失败。"
+    Write-Error "dotnet publish (GlintBox.App) 失败。"
+    exit $LASTEXITCODE
+}
+
+Write-Host "[2.5/4] 发布 GlintBox.RemoteHost.exe 至同一目录..." -ForegroundColor Cyan
+& dotnet publish $remoteHostCsprojPath `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:PublishSingleFile=false `
+    -p:Version=$Version `
+    -o $publishDir
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "dotnet publish (GlintBox.RemoteHost) 失败。"
     exit $LASTEXITCODE
 }
 
 $requiredFiles = @(
     (Join-Path $publishDir 'GlintBox.exe'),
+    (Join-Path $publishDir 'GlintBox.RemoteHost.exe'),
     (Join-Path $publishDir 'core\sing-box.exe'),
     (Join-Path $publishDir 'rulesets\geosite-anthropic.srs')
 )

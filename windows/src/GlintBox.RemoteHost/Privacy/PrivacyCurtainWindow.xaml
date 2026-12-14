@@ -1,0 +1,13 @@
+<Window x:Class="GlintBox.RemoteHost.Privacy.PrivacyCurtainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GlintBox Privacy Curtain"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        AllowsTransparency="True"
+        Background="#FF000000"
+        Topmost="True">
+    <Grid IsHitTestVisible="False" />
+</Window>

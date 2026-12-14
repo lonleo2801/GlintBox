@@ -98,6 +98,7 @@ public sealed class DnsOverrideConfig
     public List<string> ForceRemoteDnsDomains { get; set; } = new();
     public string Ipv6Strategy { get; set; } = "prefer_ipv4"; // prefer_ipv4, ipv4_only, prefer_ipv6, ipv6_only, as_is
     public bool EnableSniff { get; set; } = true;
+    public bool BlockProxyQuic { get; set; } = true;
     public Dictionary<string, string> StaticHosts { get; set; } = new();
 }
 
